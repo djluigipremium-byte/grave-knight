@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#080a13">
+  <title>GRAVE KNIGHT</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="game-shell">
+    <header class="hud" aria-label="Game status">
+      <div class="brand">GRAVE KNIGHT</div>
+      <div class="hud-item"><span>Score</span><strong id="score">000000</strong></div>
+      <div class="hud-item lives"><span>Lives</span><strong id="lives" aria-label="2 lives"></strong></div>
+      <div class="hud-item weapon"><span>Weapon</span><strong id="weapon">Spear</strong><small id="weaponDetail">Long-range projectile</small></div>
+      <div class="hud-item level"><span>Level</span><strong id="levelNumber">I / XV</strong></div>
+      <div class="hud-actions">
+        <button type="button" class="hud-button" id="soundButton" aria-label="Toggle sound">Sound: On</button>
+        <button type="button" class="hud-button pause-button" id="pauseButton" aria-label="Pause game">Pause</button>
+      </div>
+    </header>
+
+    <pre class="audio-debug" id="audioDebugPanel" hidden></pre>
+    <pre class="audio-debug campaign-debug" id="campaignDebugPanel" hidden></pre>
+
+    <section class="stage" id="stage" aria-label="Grave Knight game canvas">
+      <canvas id="gameCanvas" width="960" height="540" tabindex="0"></canvas>
+      <div class="weapon-toast" id="weaponToast" aria-live="polite"></div>
+      <div class="boss-intro" id="bossIntroOverlay" aria-hidden="true">
+        <div class="boss-intro-mist" aria-hidden="true"></div>
+        <div class="boss-dialogue-frame">
+          <h2 id="bossIntroName">VELKO</h2>
+          <p id="bossIntroDialogue"></p>
+        </div>
+      </div>
+      <div class="velko-subtitle" id="velkoSubtitle" aria-hidden="true">
+        <strong id="bossSubtitleSpeaker">VELKO</strong>
+        <p id="velkoSubtitleText"></p>
+      </div>
+      <div class="overlay" id="pauseOverlay">
+        <div class="panel">
+          <h2>PAUSED</h2>
+          <div class="overlay-actions">
+            <button type="button" id="resumeButton">Resume</button>
+            <button type="button" id="restartLevelButton" class="secondary">Restart Level</button>
+            <button type="button" data-back-title class="secondary">Back to Title</button>
+          </div>
+        </div>
+      </div>
+      <div class="overlay" id="endOverlay">
+        <div class="panel">
+          <h2 id="endTitle">GAME OVER</h2>
+          <p id="endMessage">The cemetery claims another knight</p>
+          <p class="score-line">Score <strong id="endScore">000000</strong></p>
+          <div class="completion-list" id="completionList" hidden></div>
+          <div class="overlay-actions">
+            <button type="button" id="nextLevelButton" hidden>Next Level</button>
+            <button type="button" id="restartButton">Try Again</button>
+            <button type="button" data-back-title class="secondary">Back to Title</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="touch-controls" aria-label="Touch controls">
+      <div class="move-controls">
+        <button type="button" class="touch-button round" data-action="left" aria-label="Move left">←</button>
+        <button type="button" class="touch-button round" data-action="right" aria-label="Move right">→</button>
+      </div>
+      <div class="action-controls">
+        <button type="button" class="touch-button jump" data-action="jump">Jump</button>
+        <button type="button" class="touch-button attack" data-action="attack">Attack</button>
+      </div>
+    </section>
+  </main>
+  <script src="script.js"></script>
+</body>
+</html>
