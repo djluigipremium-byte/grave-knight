@@ -36,7 +36,11 @@ const input = {
   jumpHeld: false,
   jumpBuffer: 0,
   attackQueued: false,
-  attackHeld: false
+  attackHeld: false,
+  attackPressedThisFrame: false,
+  attackHoldTime: 0,
+  autofireCooldown: 0,
+  autofireActive: false
 };
 
 const controlKeys = new Set([
@@ -46,7 +50,17 @@ const controlKeys = new Set([
 
 function queueAction(action) {
   if (action === "jump") input.jumpBuffer = 0.12;
-  if (action === "attack") input.attackQueued = true;
+  if (action === "attack") {
+    input.attackQueued = true;
+    input.attackPressedThisFrame = true;
+  }
+}
+
+function releaseAttackInput() {
+  input.attackHeld = false;
+  input.attackHoldTime = 0;
+  input.autofireCooldown = 0;
+  input.autofireActive = false;
 }
 
 window.addEventListener("keydown", (event) => {
@@ -76,7 +90,7 @@ window.addEventListener("keydown", (event) => {
 window.addEventListener("keyup", (event) => {
   if (event.code === "KeyA" || event.code === "ArrowLeft") input.left = false;
   if (event.code === "KeyD" || event.code === "ArrowRight") input.right = false;
-  if (event.code === "KeyJ" || event.code === "KeyX") input.attackHeld = false;
+  if (event.code === "KeyJ" || event.code === "KeyX") releaseAttackInput();
   if (event.code === "KeyW" || event.code === "ArrowUp" || event.code === "Space") {
     input.jumpHeld = false;
     if (player.vy < -120) player.vy *= 0.48;
@@ -87,7 +101,7 @@ window.addEventListener("blur", () => {
   input.left = false;
   input.right = false;
   input.jumpHeld = false;
-  input.attackHeld = false;
+  releaseAttackInput();
   if (game.mode === "running" || game.mode === "bossIntro" || game.mode === "campaignBossIntro") setPaused(true);
 });
 
@@ -178,7 +192,15 @@ const game = {
   lastTransitionError: "none",
   lastResetReason: "startup",
   lastClearedProjectileReason: "none",
-  gameLoopCount: 1
+  gameLoopCount: 1,
+  levelAmuletState: "consumed",
+  levelAmuletSpawnCount: 0,
+  amuletCollectedThisAttempt: false,
+  amuletShatteredThisAttempt: false,
+  soulCoinsCollectedThisLevel: 0,
+  soulCoinScoreThisLevel: 0,
+  lastCoinDropEnemyType: "none",
+  lastCoinSoundAt: -99
 };
 
 const CAMPAIGN_STORAGE_KEY = "graveKnightCampaignV1";
@@ -208,7 +230,7 @@ const LEVEL_DEFINITIONS = Object.freeze([
       { trigger: 520, type: "dead", x: 790 }, { trigger: 900, type: "shieldUndead", x: 1210 },
       { trigger: 1430, type: "dead", x: 1700 }, { trigger: 1760, type: "bone", x: 2070 },
       { trigger: 2260, type: "shieldUndead", x: 2560 }, { trigger: 2900, type: "dead", x: 3200 },
-      { trigger: 3300, type: "shieldUndead", x: 3620 }, { trigger: 3700, type: "dead", x: 3980 },
+      { trigger: 3300, type: "lanternWraith", x: 3620 }, { trigger: 3700, type: "dead", x: 3980 },
       { trigger: 4140, type: "bone", x: 4480 }, { trigger: 4580, type: "shieldUndead", x: 4910 },
       { trigger: 4850, type: "dead", x: 5120 }
     ],
@@ -221,7 +243,7 @@ const LEVEL_DEFINITIONS = Object.freeze([
     bossProfile: "todorViaduct", maxEnemies: 4, checkpoint: { id: "viaductBeacon", name: "Viaduct Beacon", x: 3000 }, exitX: 5550,
     spawnPlan: [
       { trigger: 520, type: "dead", x: 850 }, { trigger: 1250, type: "bone", x: 1510 },
-      { trigger: 2050, type: "shieldUndead", x: 2390 }, { trigger: 2740, type: "dead", x: 3050 },
+      { trigger: 2050, type: "lanternWraith", x: 2390 }, { trigger: 2740, type: "dead", x: 3050 },
       { trigger: 3550, type: "bone", x: 3860 }, { trigger: 4210, type: "shieldUndead", x: 4540 },
       { trigger: 4900, type: "dead", x: 5200 }
     ],
@@ -236,7 +258,8 @@ const LEVEL_DEFINITIONS = Object.freeze([
     spawnPlan: [
       { trigger: 500, type: "dead", x: 810 }, { trigger: 900, type: "boulevardGhoul", x: 1220 },
       { trigger: 1420, type: "bone", x: 1740 }, { trigger: 1900, type: "boulevardGhoul", x: 2240 },
-      { trigger: 2500, type: "shieldUndead", x: 2810 }, { trigger: 3200, type: "dead", x: 3500 }
+      { trigger: 2500, type: "lanternWraith", x: 2810 }, { trigger: 3200, type: "dead", x: 3500 },
+      { trigger: 4050, type: "lanternWraith", x: 4420 }
     ],
     obstacles: [{ x: 1650, y: 382, w: 62, h: 48, style: 0 }, { x: 3470, y: 375, w: 70, h: 55, style: 1 }],
     crates: [], gaps: [], stones: [], safeAnchors: []
@@ -372,6 +395,23 @@ const LEVEL_DEFINITIONS = Object.freeze([
     crates: [{ x: 1880, broken: false, loot: "torch" }, { x: 3700, broken: false, loot: "soul" }, { x: 5480, broken: false, loot: "dagger" }], gaps: [], stones: [], safeAnchors: []
   }
 ]);
+const LEVEL_AMULET_PLACEMENTS = Object.freeze([
+  { x: 560, site: "grave edge" },
+  { x: 1540, site: "marsh altar" },
+  { x: 690, site: "market stall" },
+  { x: 2920, site: "rail beacon" },
+  { x: 2870, site: "street shrine" },
+  { x: 2080, site: "rail platform" },
+  { x: 1680, site: "chapel plinth" },
+  { x: 2640, site: "flooded ledge" },
+  { x: 3370, site: "observatory dais" },
+  { x: 2100, site: "funeral kiosk" },
+  { x: 1980, site: "forge platform" },
+  { x: 2300, site: "vault pedestal" },
+  { x: 3290, site: "ruined beacon" },
+  { x: 2250, site: "ledger shrine" },
+  { x: 3430, site: "memorial altar" }
+]);
 const CAMPAIGN_SKY_PALETTES = Object.freeze({
   1: ["#070b20", "#172440", "#273342"],
   2: ["#100d18", "#2b2130", "#403735"],
@@ -400,11 +440,30 @@ const CAMPAIGN_VISUAL_STYLES = Object.freeze({
   citadel: { ground: ["#292a2f", "#0b0b0f"], edge: "#8c7450", accent: "#d0a766", secondary: "#6f7782" },
   lastCity: { ground: ["#292e35", "#090d13"], edge: "#637f8a", accent: "#9dcbd6", secondary: "#79414b" }
 });
+const ATMOSPHERE_PROFILES = Object.freeze([
+  "moon-cloud cemetery fog", "marsh mist and ripples", "bone-market banners and dust", "viaduct storm below", "wet boulevard rain and steam",
+  "rail ash and signal smoke", "cathedral static and cold candles", "floodway gold reflections", "observatory orbit shadows", "funeral neon flicker",
+  "foundry smoke and embers", "velvet mirror glints", "crown hilltop storm", "citadel ledger rain", "last-city grave fog"
+]);
+const OUTDOOR_GRASS_LEVELS = new Set([0, 1, 2, 3, 4, 5, 7, 12, 14]);
 const RANGED_DIFFICULTY_PROFILES = Object.freeze([
-  { firstLevel: 5, lastLevel: 6, gunnerMax: 1, boltMax: 1, gunnerCooldown: [3, 3.8], wraithMax: 1, orbMax: 2, wraithCooldown: [1.9, 2.4], hostileCap: 3, shotGap: .5 },
-  { firstLevel: 7, lastLevel: 9, gunnerMax: 2, boltMax: 2, gunnerCooldown: [2.4, 3.1], wraithMax: 2, orbMax: 3, wraithCooldown: [1.45, 1.9], hostileCap: 4, shotGap: .44 },
-  { firstLevel: 10, lastLevel: 12, gunnerMax: 2, boltMax: 3, gunnerCooldown: [2, 2.7], wraithMax: 3, orbMax: 4, wraithCooldown: [1.15, 1.55], hostileCap: 5, shotGap: .4 },
-  { firstLevel: 13, lastLevel: 14, gunnerMax: 3, boltMax: 3, gunnerCooldown: [1.8, 2.4], wraithMax: 3, orbMax: 5, wraithCooldown: [.95, 1.3], hostileCap: 6, shotGap: .38 }
+  { firstLevel: 1, lastLevel: 3, gunnerMax: 0, boltMax: 0, gunnerCooldown: [3.4, 4.1], gunnerSpeed: 1, wraithMax: 2, orbMax: 2, wraithCooldown: [2.2, 2.8], wraithSpeed: 1, hostileCap: 2, shotGap: .62 },
+  { firstLevel: 4, lastLevel: 4, gunnerMax: 1, boltMax: 1, gunnerCooldown: [2.7, 3.3], gunnerSpeed: 1.3, wraithMax: 2, orbMax: 3, wraithCooldown: [1.7, 2.15], wraithSpeed: 1.25, hostileCap: 4, shotGap: .48 },
+  { firstLevel: 5, lastLevel: 5, gunnerMax: 2, boltMax: 2, gunnerCooldown: [2.2, 2.8], gunnerSpeed: 1.45, wraithMax: 2, orbMax: 3, wraithCooldown: [1.45, 1.85], wraithSpeed: 1.4, hostileCap: 4, shotGap: .44 },
+  { firstLevel: 6, lastLevel: 6, gunnerMax: 2, boltMax: 2, gunnerCooldown: [2.2, 2.8], gunnerSpeed: 1.45, wraithMax: 2, orbMax: 3, wraithCooldown: [1.45, 1.85], wraithSpeed: 1.4, hostileCap: 5, shotGap: .44 },
+  { firstLevel: 7, lastLevel: 8, gunnerMax: 2, boltMax: 3, gunnerCooldown: [1.8, 2.35], gunnerSpeed: 1.6, wraithMax: 3, orbMax: 4, wraithCooldown: [1.15, 1.5], wraithSpeed: 1.55, hostileCap: 5, shotGap: .4 },
+  { firstLevel: 9, lastLevel: 9, gunnerMax: 2, boltMax: 3, gunnerCooldown: [1.8, 2.35], gunnerSpeed: 1.6, wraithMax: 3, orbMax: 4, wraithCooldown: [1.15, 1.5], wraithSpeed: 1.55, hostileCap: 6, shotGap: .4 },
+  { firstLevel: 10, lastLevel: 11, gunnerMax: 3, boltMax: 3, gunnerCooldown: [1.5, 2], gunnerSpeed: 1.75, wraithMax: 3, orbMax: 5, wraithCooldown: [.92, 1.25], wraithSpeed: 1.7, hostileCap: 6, shotGap: .37 },
+  { firstLevel: 12, lastLevel: 12, gunnerMax: 3, boltMax: 3, gunnerCooldown: [1.5, 2], gunnerSpeed: 1.75, wraithMax: 3, orbMax: 5, wraithCooldown: [.92, 1.25], wraithSpeed: 1.7, hostileCap: 7, shotGap: .37 },
+  { firstLevel: 13, lastLevel: 14, gunnerMax: 3, boltMax: 4, gunnerCooldown: [1.3, 1.75], gunnerSpeed: 1.9, wraithMax: 3, orbMax: 6, wraithCooldown: [.78, 1.08], wraithSpeed: 1.85, hostileCap: 7, shotGap: .35 }
+]);
+const COMBAT_DIFFICULTY_PROFILES = Object.freeze([
+  { firstLevel: 0, lastLevel: 3, recoveryScale: 1, summonLimit: 1, summonBudget: 1, summonCooldown: 12, encounterPressure: 1, wind: .55 },
+  { firstLevel: 4, lastLevel: 4, recoveryScale: .82, summonLimit: 2, summonBudget: 3, summonCooldown: 8.5, encounterPressure: 1.35, wind: .72 },
+  { firstLevel: 5, lastLevel: 6, recoveryScale: .76, summonLimit: 3, summonBudget: 4, summonCooldown: 7.2, encounterPressure: 1.5, wind: .82 },
+  { firstLevel: 7, lastLevel: 9, recoveryScale: .69, summonLimit: 3, summonBudget: 5, summonCooldown: 6.3, encounterPressure: 1.75, wind: .95 },
+  { firstLevel: 10, lastLevel: 12, recoveryScale: .63, summonLimit: 3, summonBudget: 6, summonCooldown: 5.5, encounterPressure: 2, wind: 1.08 },
+  { firstLevel: 13, lastLevel: 14, recoveryScale: .58, summonLimit: 4, summonBudget: 7, summonCooldown: 4.9, encounterPressure: 2.2, wind: 1.25 }
 ]);
 const BLACKOUT_SURVIVAL_WAVES = Object.freeze([
   { at: .8, enemies: [["dead", 4310], ["dead", 4660]] },
@@ -519,6 +578,9 @@ function currentLevelDefinition() { return LEVEL_DEFINITIONS[game.currentLevel];
 function currentRangedProfile() {
   return RANGED_DIFFICULTY_PROFILES.find((profile) => game.currentLevel >= profile.firstLevel && game.currentLevel <= profile.lastLevel) || null;
 }
+function getLevelDifficulty(levelIndex = game.currentLevel) {
+  return COMBAT_DIFFICULTY_PROFILES.find((profile) => levelIndex >= profile.firstLevel && levelIndex <= profile.lastLevel) || COMBAT_DIFFICULTY_PROFILES[0];
+}
 
 const HOSTILE_PROJECTILE_TYPES = new Set(["pizza", "lanternOrb", "moneyBundle", "bossShockwave", "zombieBolt"]);
 const MAJOR_BOSS_ATTACK_STATES = new Set(["slamWindup", "chargeWindup", "chargeActive", "driveWarning", "driveActive", "headlightSweep", "markedAttack"]);
@@ -553,7 +615,7 @@ function canEnemyFire(enemy, projectileType) {
 function registerHostileShot(enemy, projectileType) {
   const profile = currentRangedProfile();
   if (!profile) return;
-  game.rangedNextShotAt = game.time + Math.max(profile.shotGap, .82);
+  game.rangedNextShotAt = game.time + Math.max(profile.shotGap, .38);
   game.rangedLastShooterId = enemy ? enemy.id : 0;
   game.rangedShotsFired += 1;
   if (projectileType === "lanternOrb") game.rangedLastWraithShotAt = game.time;
@@ -604,6 +666,7 @@ function beginBossIntro() {
   bossIntroOverlay.classList.remove("campaign");
   game.bossIntroTriggerCount += 1;
   game.arenaLocked = true;
+  relocateAvailableAmuletToArena(ARENA_LEFT);
   game.mode = "bossIntro";
   game.bossIntroTime = 0;
   game.bossIntroCharacters = 0;
@@ -612,7 +675,7 @@ function beginBossIntro() {
   input.left = false;
   input.right = false;
   input.jumpHeld = false;
-  input.attackHeld = false;
+  releaseAttackInput();
   input.attackQueued = false;
   bossIntroDialogue.textContent = "";
   bossIntroOverlay.classList.remove("leaving");
@@ -1241,8 +1304,8 @@ const BossSpeech = (() => {
   const synthesis = typeof window !== "undefined" ? window.speechSynthesis : null;
   const Utterance = typeof window !== "undefined" ? window.SpeechSynthesisUtterance : null;
   const supported = Boolean(synthesis && Utterance);
-  const PITCH = .44;
-  const RATE = .74;
+  const PITCH = .38;
+  const RATE = .68;
   const VOLUME = .96;
   const COMBAT_EVENTS = new Set(["slam", "charge", "summon", "pizzaCommand"]);
   let prepared = false;
@@ -1566,8 +1629,8 @@ const RivalSpeech = (() => {
     }
     const utterance = new Utterance(line);
     utterance.lang = "bg-BG";
-    utterance.pitch = bossId === "todor" ? .58 : .4;
-    utterance.rate = bossId === "todor" ? .82 : .71;
+    utterance.pitch = bossId === "todor" ? .46 : .38;
+    utterance.rate = bossId === "todor" ? .74 : .68;
     utterance.volume = .94;
     const voice = selectVoice();
     if (voice) utterance.voice = voice;
@@ -1664,6 +1727,8 @@ function vibrate(pattern) {
 // Player
 // -----------------------------------------------------------------------------
 
+const MAX_PLAYER_LIVES = 3;
+const CINDERWIND_HOLD_GRACE = .25;
 const player = {
   x: 120,
   y: GROUND_Y - 72,
@@ -1674,7 +1739,7 @@ const player = {
   facing: 1,
   grounded: true,
   coyote: 0,
-  lives: 2,
+  lives: MAX_PLAYER_LIVES,
   armorBroken: false,
   invulnerable: 0,
   hurtTimer: 0,
@@ -1708,7 +1773,7 @@ function playerRect() {
 function resetPlayer() {
   Object.assign(player, {
     x: 120, y: GROUND_Y - 72, vx: 0, vy: 0, facing: 1, grounded: true,
-    coyote: 0, lives: 2, armorBroken: false, invulnerable: 0, hurtTimer: 0,
+    coyote: 0, lives: MAX_PLAYER_LIVES, armorBroken: false, invulnerable: 0, hurtTimer: 0,
     attackTimer: 0, attackId: 0, attackWeapon: "spear", attackReleased: false,
     attackConnected: false, animationState: "idle", animationTime: 0, takeoffTimer: 0,
     landingTimer: 0, skidTimer: 0, armorBreakTimer: 0,
@@ -1784,7 +1849,20 @@ function updatePlayer(dt) {
 
   if (player.lives > 0 && input.attackQueued) beginAttack();
   input.attackQueued = false;
-  if (player.lives > 0 && input.attackHeld && player.attackTimer <= 0) beginAttack();
+  const rangedWeaponHeld = WEAPONS[player.weapon].kind === "projectile";
+  if (player.lives > 0 && game.levelAmuletState === "active" && input.attackHeld && rangedWeaponHeld) {
+    input.attackHoldTime += dt;
+    input.autofireCooldown = Math.max(0, input.autofireCooldown - dt);
+    input.autofireActive = input.attackHoldTime >= CINDERWIND_HOLD_GRACE;
+    if (input.autofireActive && input.autofireCooldown <= 0 && player.attackTimer <= 0) {
+      beginAttack();
+      input.autofireCooldown = player.weapon === "torch" ? .52 : .24;
+    }
+  } else if (!input.attackHeld || !rangedWeaponHeld) {
+    input.attackHoldTime = 0;
+    input.autofireCooldown = 0;
+    input.autofireActive = false;
+  }
 
   const wasGrounded = player.grounded;
   const fallSpeed = player.vy;
@@ -1832,6 +1910,7 @@ function updatePlayer(dt) {
   setPlayerAnimationState(resolvePlayerAnimationState(move));
   player.animationTime += dt;
   player.moveIntent = move;
+  if (amuletIcon) amuletIcon.classList.toggle("autofire-active", game.levelAmuletState === "active" && input.autofireActive);
 }
 
 function movePlayerX(amount) {
@@ -1884,6 +1963,7 @@ function damagePlayer(sourceX, heavy = false) {
   if (player.invulnerable > 0 || game.mode !== "running") return false;
   const armorWasIntact = !player.armorBroken;
   player.lives -= 1;
+  shatterLevelAmulet();
   player.armorBroken = true;
   player.armorBreakTimer = armorWasIntact ? .26 : 0;
   player.invulnerable = 1.05;
@@ -2414,7 +2494,11 @@ function updatePizzaSpawner(dt) {
 let nextEnemyId = 1;
 const enemies = [];
 const drops = [];
+const soulCoins = [];
+const soulCoinPool = [];
+const MAX_SOUL_COINS = 96;
 const levelCrates = [];
+const activeSpawnPlan = [];
 const fallingStones = [];
 const triggeredStones = new Set();
 const bossFloorWarnings = [];
@@ -2438,6 +2522,214 @@ const spawnPlan = [
   { trigger: 5730, type: "dead", x: 6240 },
   { trigger: 6100, type: "bone", x: 6490 }
 ];
+
+function removeLevelAmuletDrop() {
+  for (let index = drops.length - 1; index >= 0; index--) {
+    if (drops[index].kind === "cinderwindAmulet") drops.splice(index, 1);
+  }
+}
+
+function resolveLevelAmuletX() {
+  const placement = LEVEL_AMULET_PLACEMENTS[game.currentLevel];
+  const definition = currentLevelDefinition();
+  const plannedEnemies = game.currentLevel === 0 ? spawnPlan : definition.spawnPlan;
+  const offsets = [0, 90, -90, 150, -150];
+  for (const offset of offsets) {
+    const x = clamp(placement.x + offset, 140, WORLD_W - 180);
+    if (!hasGroundAt(x + 18)) continue;
+    if (plannedEnemies.some((item) => Math.abs(item.x - x) < 125)) continue;
+    const box = { x, y: GROUND_Y - 74, w: 36, h: 74 };
+    if (getSolidObstacles().some((solid) => overlap(box, graveHitbox(solid)))) continue;
+    return x;
+  }
+  return clamp(placement.x, 140, WORLD_W - 180);
+}
+
+function spawnLevelAmulet() {
+  if (game.levelAmuletState !== "available" || drops.some((drop) => drop.kind === "cinderwindAmulet")) return false;
+  const x = resolveLevelAmuletX();
+  drops.push({ x, y: GROUND_Y - 67, w: 36, h: 38, kind: "cinderwindAmulet", weapon: "spear", t: 0, life: Infinity });
+  game.levelAmuletSpawnCount = 1;
+  return true;
+}
+
+function resetLevelAmuletForNewAttempt() {
+  removeLevelAmuletDrop();
+  releaseAttackInput();
+  game.levelAmuletState = "available";
+  game.levelAmuletSpawnCount = 0;
+  game.amuletCollectedThisAttempt = false;
+  game.amuletShatteredThisAttempt = false;
+  spawnLevelAmulet();
+}
+
+function restoreLevelAmuletFromCheckpoint(snapshot) {
+  removeLevelAmuletDrop();
+  releaseAttackInput();
+  game.levelAmuletState = snapshot.state;
+  game.levelAmuletSpawnCount = snapshot.spawnCount;
+  game.amuletCollectedThisAttempt = snapshot.collected;
+  game.amuletShatteredThisAttempt = snapshot.shattered;
+  if (game.levelAmuletState === "available") spawnLevelAmulet();
+}
+
+function collectLevelAmulet() {
+  if (game.levelAmuletState !== "available") return false;
+  removeLevelAmuletDrop();
+  game.levelAmuletState = "active";
+  game.amuletCollectedThisAttempt = true;
+  game.score += 125;
+  soulBurst(player.x + player.w / 2, player.y + 34, 12, 92);
+  impactBurst(player.x + player.w / 2, player.y + 34, 6, "#a8443b", 65, player.facing);
+  showStatusToast("CINDERWIND AMULET", 1.65);
+  playSound("pickup");
+  updateHUD();
+  return true;
+}
+
+function shatterLevelAmulet() {
+  if (game.levelAmuletState !== "active") return false;
+  game.levelAmuletState = "shattered";
+  game.amuletShatteredThisAttempt = true;
+  releaseAttackInput();
+  const centerX = player.x + player.w / 2;
+  const centerY = player.y + 32;
+  impactBurst(centerX, centerY, 9, "#79b7c8", 105, -player.facing);
+  for (let index = 0; index < 5; index++) emitParticle({ x: centerX, y: centerY, vx: (seededNoise(index * 9.2 + game.time) - .5) * 120,
+    vy: -35 - seededNoise(index * 5.7) * 70, size: 1.5 + seededNoise(index) * 1.8, life: .42, maxLife: .42,
+    color: index === 0 ? "#9f4039" : "#526b73", gravity: 145, kind: "splinter", source: "amuletShatter" });
+  playSound("spearDull");
+  updateHUD();
+  return true;
+}
+
+function relocateAvailableAmuletToArena(arenaLeft) {
+  if (game.levelAmuletState !== "available") return;
+  const amulet = drops.find((drop) => drop.kind === "cinderwindAmulet");
+  if (!amulet) return;
+  amulet.x = arenaLeft + 86;
+  amulet.y = GROUND_Y - 67;
+}
+
+function soulCoinDropCount(enemy) {
+  if (enemy.type === "boss" || enemy.type === "campaignBoss") return 18 + Math.floor(seededNoise(enemy.id * 3.71) * 13);
+  if (enemy.summonedByBoss) return 3 + Math.floor(seededNoise(enemy.id * 4.13) * 3);
+  if (enemy.type === "graveGunner") return 3 + Math.floor(seededNoise(enemy.id * 5.17) * 2);
+  if (enemy.type === "lanternWraith") return 2 + Math.floor(seededNoise(enemy.id * 6.19) * 3);
+  if (enemy.type === "shieldUndead") return 2 + Math.floor(seededNoise(enemy.id * 7.23) * 2);
+  if (enemy.type === "bone" || enemy.type === "boulevardGhoul" || enemy.type === "pizzaZombie") return 4 + Math.floor(seededNoise(enemy.id * 8.29) * 3);
+  return 1 + Math.floor(seededNoise(enemy.id * 9.31) * 2);
+}
+
+function spawnSoulCoins(enemy) {
+  const requested = soulCoinDropCount(enemy);
+  const count = Math.min(requested, MAX_SOUL_COINS - soulCoins.length);
+  if (count <= 0) return;
+  game.lastCoinDropEnemyType = enemy.type;
+  const centerX = enemy.x + enemy.w / 2;
+  const centerY = enemy.y + enemy.h * .48;
+  for (let index = 0; index < count; index++) {
+    const seed = enemy.id * 31.7 + index * 13.1;
+    const coin = soulCoinPool.pop() || {};
+    coin.x = centerX + (seededNoise(seed) - .5) * 18;
+    coin.y = centerY;
+    coin.vx = (seededNoise(seed + 2) - .5) * (enemy.type === "boss" || enemy.type === "campaignBoss" ? 230 : 165);
+    coin.vy = -145 - seededNoise(seed + 5) * 145;
+    coin.age = 0;
+    coin.life = 9 + seededNoise(seed + 8) * 3;
+    coin.maxLife = coin.life;
+    coin.bounces = 0;
+    coin.settled = false;
+    coin.spin = seededNoise(seed + 11) * Math.PI * 2;
+    coin.spinSpeed = 7 + seededNoise(seed + 14) * 8;
+    soulCoins.push(coin);
+  }
+}
+
+function releaseSoulCoinAt(index) {
+  const coin = soulCoins[index];
+  if (!coin) return;
+  soulCoins.splice(index, 1);
+  if (soulCoinPool.length < MAX_SOUL_COINS) soulCoinPool.push(coin);
+}
+
+function clearSoulCoins() {
+  while (soulCoins.length) releaseSoulCoinAt(soulCoins.length - 1);
+}
+
+function updateSoulCoins(dt) {
+  const solids = getSolidObstacles();
+  const playerCenterX = player.x + player.w / 2;
+  const playerCenterY = player.y + player.h / 2;
+  for (let index = soulCoins.length - 1; index >= 0; index--) {
+    const coin = soulCoins[index];
+    coin.age += dt;
+    coin.life -= dt;
+    coin.spin += coin.spinSpeed * dt;
+    if (coin.life <= 0) { releaseSoulCoinAt(index); continue; }
+    const distance = Math.hypot(playerCenterX - coin.x, playerCenterY - coin.y);
+    if (coin.age > .55 && distance < 86) {
+      coin.vx = approach(coin.vx, (playerCenterX - coin.x) * 4.2, 420 * dt);
+      coin.vy = approach(coin.vy, (playerCenterY - coin.y) * 4.2, 420 * dt);
+      coin.settled = false;
+    } else if (!coin.settled) {
+      coin.vy += 620 * dt;
+      coin.vx = approach(coin.vx, 0, 70 * dt);
+    }
+    const previousX = coin.x;
+    const previousBottom = coin.y + 6;
+    const nextX = clamp(coin.x + coin.vx * dt, 12, WORLD_W - 12);
+    if (coin.y > GROUND_Y - 18 && !hasGroundAt(nextX)) coin.vx *= -.42;
+    else coin.x = nextX;
+    coin.y += coin.vy * dt;
+    const box = { x: coin.x - 6, y: coin.y - 6, w: 12, h: 12 };
+    for (const solid of solids) {
+      const hitbox = graveHitbox(solid);
+      if (!overlap(box, hitbox)) continue;
+      if (previousBottom <= hitbox.y + 4 && coin.vy >= 0) {
+        coin.y = hitbox.y - 6;
+        coin.vy = coin.bounces++ < 1 ? -Math.abs(coin.vy) * .34 : 0;
+        coin.settled = coin.vy === 0;
+      } else {
+        coin.x = previousX;
+        coin.vx *= -.38;
+      }
+    }
+    if (coin.y + 6 >= GROUND_Y && hasGroundAt(coin.x)) {
+      coin.y = GROUND_Y - 6;
+      if (coin.bounces < 2 && Math.abs(coin.vy) > 70) { coin.vy = -Math.abs(coin.vy) * .34; coin.bounces += 1; }
+      else { coin.vy = 0; coin.vx = approach(coin.vx, 0, 260 * dt); coin.settled = Math.abs(coin.vx) < 2; }
+    }
+    if (coin.y > VIEW_H + 80) { releaseSoulCoinAt(index); continue; }
+    if (distance < 27 || overlap({ x: coin.x - 6, y: coin.y - 6, w: 12, h: 12 }, playerRect())) {
+      game.score += 25;
+      game.soulCoinsCollectedThisLevel += 1;
+      game.soulCoinScoreThisLevel += 25;
+      addScorePopup(coin.x, coin.y - 8, "+25", "#d3b66e");
+      impactBurst(coin.x, coin.y, 3, "#86b8c0", 42, 1);
+      if (game.time - game.lastCoinSoundAt > .07) { playSound("pickup"); game.lastCoinSoundAt = game.time; }
+      releaseSoulCoinAt(index);
+      updateHUD();
+    }
+  }
+}
+
+function buildActiveSpawnPlan(definition) {
+  activeSpawnPlan.length = 0;
+  const pressure = getLevelDifficulty().encounterPressure;
+  for (let index = 0; index < definition.spawnPlan.length; index++) {
+    const item = definition.spawnPlan[index];
+    activeSpawnPlan.push(item);
+    const extraTarget = pressure - 1;
+    const extraCount = Math.floor(extraTarget) + Number(seededNoise(index * 17.3 + game.currentLevel * 41) < extraTarget % 1);
+    for (let extra = 0; extra < extraCount; extra++) {
+      const selector = (index + extra + game.currentLevel) % 5;
+      const type = selector === 0 ? "lanternWraith" : selector === 1 && game.currentLevel >= 4 ? "graveGunner" : selector === 2 ? "bone" : "dead";
+      activeSpawnPlan.push({ trigger: item.trigger + 70 + extra * 85, type, x: clamp(item.x + (extra % 2 ? -175 : 175), 180, definition.worldWidth - 220) });
+    }
+  }
+  activeSpawnPlan.sort((first, second) => first.trigger - second.trigger);
+}
 
 function spawnEnemy(type, x) {
   const rangedProfile = currentRangedProfile();
@@ -2515,6 +2807,9 @@ function spawnCampaignBoss(profile) {
     recoveryTimer: 0, facing: -1, turnLean: 0, pendingThrows: 0,
     summonedByBoss: false, introAlpha: 0
   };
+  const difficulty = getLevelDifficulty();
+  enemy.summonBudget = difficulty.summonBudget;
+  enemy.summonCooldown = 4.5;
   enemies.push(enemy);
   return enemy;
 }
@@ -2608,9 +2903,12 @@ function startBossEncounter(profileId) {
     game.survivalTimer = Math.max(game.survivalTimer, 23);
     game.blackoutProgress = 1;
   }
+  relocateAvailableAmuletToArena(profile.arenaLeft);
+  const availableAmulet = drops.find((drop) => drop.kind === "cinderwindAmulet") || null;
   enemies.length = 0;
   fallingStones.length = 0;
   drops.length = 0;
+  if (availableAmulet) drops.push(availableAmulet);
   game.activeBossProfile = profileId;
   game.bossEncounterState = "intro";
   game.bossSpawned = true;
@@ -2713,7 +3011,18 @@ function resetEncounterState(reason = "encounter reset") {
   game.bossIntroCompletionGuard = false;
   game.bossVictoryPending = false;
   game.lastResetReason = reason;
+  clearBossMinions();
   clearAllProjectiles(reason);
+}
+
+function activeBossMinionCount() {
+  return enemies.reduce((count, enemy) => count + Number(Boolean(enemy.summonedByBoss && !enemy.dead)), 0);
+}
+
+function clearBossMinions() {
+  for (let index = enemies.length - 1; index >= 0; index--) {
+    if (enemies[index].summonedByBoss) enemies.splice(index, 1);
+  }
 }
 
 function clearAllProjectiles(reason = "state reset") {
@@ -2794,7 +3103,7 @@ function updateLanternWraith(enemy, dt, dx, direction) {
       const targetX = player.x + player.w / 2;
       const targetY = player.y + player.h * .48;
       const distance = Math.max(1, Math.hypot(targetX - startX, targetY - startY));
-      const speed = rangedProfile ? 176 + Math.min(44, Math.max(0, game.currentLevel - 5) * 5.5) : 155;
+      const speed = rangedProfile ? 155 * rangedProfile.wraithSpeed : 155;
       enforceProjectileLimit("lanternOrb");
       acquireProjectile({ type: "lanternOrb", x: startX, y: startY, startX, direction: enemy.facing,
         vx: (targetX - startX) / distance * speed, vy: (targetY - startY) / distance * speed,
@@ -2848,7 +3157,7 @@ function updateGraveGunner(enemy, dt, dx, direction) {
       const aimDx = enemy.aimX - startX;
       const aimDy = enemy.aimY - startY;
       const distance = Math.max(1, Math.hypot(aimDx, aimDy));
-      const speed = 205 + Math.min(35, Math.max(0, game.currentLevel - 5) * 4);
+      const speed = 205 * profile.gunnerSpeed;
       enforceProjectileLimit("zombieBolt");
       acquireProjectile({ type: "zombieBolt", x: startX, y: startY, startX, direction: enemy.facing,
         vx: aimDx / distance * speed, vy: aimDy / distance * speed, angle: 0, state: "flying",
@@ -3211,6 +3520,7 @@ function updateBoss(enemy, dt, dx, direction) {
 function updateCampaignBoss(enemy, dt, dx, direction) {
   const profile = BOSS_PROFILES[enemy.profileId];
   if (!profile || game.bossEncounterState !== "active") return;
+  enemy.summonCooldown = Math.max(0, (enemy.summonCooldown || 0) - dt);
   if (enemy.state === "active" && direction !== enemy.facing) {
     enemy.facing = direction;
     enemy.turnLean = -direction * .08;
@@ -3257,6 +3567,15 @@ function updateCampaignBoss(enemy, dt, dx, direction) {
       enemy.attackCooldown = enemy.phase === 2 ? .72 : .95;
     }
     return;
+  }
+
+  const difficulty = getLevelDifficulty();
+  if (enemy.state === "active" && enemy.summonBudget > 0 && enemy.summonCooldown <= 0
+      && activeBossMinionCount() < difficulty.summonLimit && hostileProjectileCount() <= Math.max(0, (currentRangedProfile()?.hostileCap || 2) - 2)) {
+    if (spawnCampaignBossMinion(enemy, profile)) {
+      enemy.summonCooldown = difficulty.summonCooldown;
+      enemy.attackCooldown = Math.max(enemy.attackCooldown, 1.15);
+    }
   }
 
   if (profile.bossId === "todor") updateTodorBoss(enemy, profile, dt, dx, direction);
@@ -3456,7 +3775,7 @@ function beginCampaignAttack(enemy, profile, attack) {
 
 function beginBossRecovery(enemy, duration) {
   enemy.state = "recover";
-  enemy.recoveryTimer = duration;
+  enemy.recoveryTimer = duration * getLevelDifficulty().recoveryScale;
   enemy.vx = 0;
 }
 
@@ -3510,14 +3829,23 @@ function createBossFloorWarnings(profile, kind, count, delay) {
 }
 
 function spawnCampaignBossMinion(enemy, profile) {
-  if (enemies.some((target) => target.summonedByBoss && !target.dead)) return false;
-  const type = profile.id === "velkoMarket" ? "shieldUndead" : profile.id === "velkoCathedral" ? "dead" : "boulevardGhoul";
-  let x = clamp(enemy.x - enemy.facing * 170, profile.arenaLeft + 85, profile.arenaRight - 130);
-  if (Math.abs(x - player.x) < 210) x = clamp(enemy.x + enemy.facing * 170, profile.arenaLeft + 85, profile.arenaRight - 130);
+  const difficulty = getLevelDifficulty();
+  if (!enemy || enemy.summonBudget <= 0) return false;
+  if (activeBossMinionCount() >= difficulty.summonLimit) return false;
+  const rangedAlreadyActive = enemies.some((target) => target.summonedByBoss && target.type === "graveGunner" && !target.dead);
+  const lateRanged = game.currentLevel >= 10 && !rangedAlreadyActive && enemy.phase === 2 && enemy.summonBudget % 3 === 0;
+  const type = lateRanged ? "graveGunner" : profile.bossId === "todor" ? "boulevardGhoul" : profile.id === "velkoMarket" ? "shieldUndead" : profile.id === "velkoCathedral" ? "dead" : "bone";
+  const candidates = [profile.arenaLeft + 100, profile.arenaRight - 145, enemy.x - enemy.facing * 185];
+  let x = candidates.find((candidate) => Math.abs(candidate - player.x) >= 230 && hasGroundAt(candidate) && !getSolidObstacles().some((solid) => overlap({ x: candidate, y: GROUND_Y - 80, w: 52, h: 80 }, graveHitbox(solid))));
+  if (!Number.isFinite(x)) return false;
+  x = clamp(x, profile.arenaLeft + 75, profile.arenaRight - 145);
   const before = enemies.length;
   if (!spawnEnemy(type, x) || enemies.length === before) return false;
   enemies[enemies.length - 1].summonedByBoss = true;
-  enemies[enemies.length - 1].attackCooldown = 1.25;
+  enemies[enemies.length - 1].attackCooldown = 1.45;
+  enemies[enemies.length - 1].stateTimer = Math.max(enemies[enemies.length - 1].stateTimer, 1.15);
+  enemy.summonBudget -= 1;
+  enemy.summonCooldown = difficulty.summonCooldown;
   return true;
 }
 
@@ -3652,6 +3980,7 @@ function hitEnemy(enemy, damage, direction, fiery, impactSound = "enemyHit") {
   game.score += enemy.score;
   addScorePopup(enemy.x + enemy.w / 2, enemy.y, `+${enemy.score}`, "#d9b96d");
   soulBurst(enemy.x + enemy.w / 2, enemy.y + enemy.h / 2, bossTarget ? 28 : 13, bossTarget ? 230 : 155);
+  spawnSoulCoins(enemy);
   if (enemy.type === "pizzaZombie") pizzaCrumbBurst(enemy.x + enemy.w / 2, enemy.y + enemy.h * .55, 5, direction);
   playSound(bossTarget ? "bossDefeated" : "defeated");
   playSound("reward");
@@ -3659,6 +3988,7 @@ function hitEnemy(enemy, damage, direction, fiery, impactSound = "enemyHit") {
   if (enemy.type === "campaignBoss") {
     defeatCampaignBoss(enemy);
   } else if (enemy.type === "boss") {
+    releaseAttackInput();
     speakVelkoEvent("defeated", VELKO_PRIORITY.defeated);
     game.bossDefeated = true;
     game.arenaLocked = false;
@@ -3681,6 +4011,7 @@ function defeatCampaignBoss(enemy) {
   game.bossEncounterState = "defeated";
   game.bossVictoryPending = true;
   game.vehicleAttackActive = false;
+  releaseAttackInput();
   bossFloorWarnings.length = 0;
   clearAllProjectiles("campaign boss defeated");
   cancelBossSpeech("campaign boss defeated");
@@ -3723,9 +4054,10 @@ function updateLevel(dt) {
     updatePizzaSpawner(dt);
   } else {
     const definition = currentLevelDefinition();
-    const plan = definition.spawnPlan;
+    const plan = activeSpawnPlan;
     while (game.spawnCursor < plan.length && player.x >= plan[game.spawnCursor].trigger) {
-      if (activeEnemyCount() >= definition.maxEnemies) break;
+      const pressureCap = definition.maxEnemies + Math.ceil((getLevelDifficulty().encounterPressure - 1) * 3);
+      if (activeEnemyCount() >= pressureCap) break;
       const item = plan[game.spawnCursor++];
       if (Math.abs(item.x - player.x) > 185) spawnEnemy(item.type, item.x);
     }
@@ -3737,12 +4069,18 @@ function updateLevel(dt) {
     if (game.bossEncounterState === "active" || game.bossEncounterState === "defeated") updateBossHazards(dt);
   }
 
+  updateSoulCoins(dt);
+
   for (let index = drops.length - 1; index >= 0; index--) {
     const drop = drops[index];
     drop.t += dt;
     drop.life -= dt;
-    drop.y = GROUND_Y - 48 + Math.sin(drop.t * 3.5) * 6;
+    drop.y = (drop.kind === "cinderwindAmulet" ? GROUND_Y - 67 : GROUND_Y - 48) + Math.sin(drop.t * (drop.kind === "cinderwindAmulet" ? 2.1 : 3.5)) * (drop.kind === "cinderwindAmulet" ? 3 : 6);
     if (overlap(drop, playerRect())) {
+      if (drop.kind === "cinderwindAmulet") {
+        collectLevelAmulet();
+        continue;
+      }
       if (!drop.kind || drop.kind === "weapon") player.weapon = drop.weapon;
       drops.splice(index, 1);
       const reward = drop.kind === "soul" ? 125 : drop.kind === "score" ? 75 : 50;
@@ -3935,7 +4273,9 @@ function resetLevelState(reason = "level state reset") {
   fallingStones.length = 0;
   triggeredStones.clear();
   levelCrates.length = 0;
+  activeSpawnPlan.length = 0;
   drops.length = 0;
+  clearSoulCoins();
   scorePopups.length = 0;
   while (particles.length) releaseParticleAt(particles.length - 1);
   while (projectiles.length) releaseProjectileAt(projectiles.length - 1);
@@ -3978,6 +4318,14 @@ function resetLevelState(reason = "level state reset") {
   game.checkpointPulse = 0;
   game.environmentTimer = 0;
   game.weaponToastTimer = 0;
+  game.levelAmuletState = "consumed";
+  game.levelAmuletSpawnCount = 0;
+  game.amuletCollectedThisAttempt = false;
+  game.amuletShatteredThisAttempt = false;
+  game.soulCoinsCollectedThisLevel = 0;
+  game.soulCoinScoreThisLevel = 0;
+  game.lastCoinDropEnemyType = "none";
+  game.lastCoinSoundAt = -99;
   game.fallPenaltyReady = true;
   game.nextLevelReady = false;
   game.transitionTarget = -1;
@@ -3987,7 +4335,8 @@ function resetLevelState(reason = "level state reset") {
   input.jumpHeld = false;
   input.jumpBuffer = 0;
   input.attackQueued = false;
-  input.attackHeld = false;
+  input.attackPressedThisFrame = false;
+  releaseAttackInput();
   bossIntroDialogue.textContent = "";
   bossIntroName.textContent = "VELKO";
   bossSubtitleSpeaker.textContent = "VELKO";
@@ -4002,6 +4351,7 @@ const CAMPAIGN_ROMAN_LEVELS = Object.freeze(["I", "II", "III", "IV", "V", "VI", 
 
 function loadLevel(levelIndex, options = {}) {
   const target = clamp(levelIndex, 0, LEVEL_DEFINITIONS.length - 1);
+  const previousLives = player.lives;
   resetLevelState(options.resetReason || `load level ${target + 1}`);
   game.currentLevel = target;
   const definition = currentLevelDefinition();
@@ -4022,14 +4372,16 @@ function loadLevel(levelIndex, options = {}) {
   if (!options.preserveScore) game.score = options.score ?? game.score;
   if (!options.checkpointRestart) game.levelStartScore = game.score;
   resetPlayer();
+  if (options.preserveLives) player.lives = clamp(previousLives, 1, MAX_PLAYER_LIVES);
   const startX = options.checkpointX || 120;
   player.x = startX;
   player.y = GROUND_Y - player.h;
   player.invulnerable = options.checkpointRestart ? 1.35 : .45;
   if (target > 0) {
+    buildActiveSpawnPlan(definition);
     for (const crate of definition.crates) levelCrates.push({ ...crate, broken: Boolean(crate.broken || (options.checkpointRestart && crate.x < startX)) });
-    game.spawnCursor = definition.spawnPlan.findIndex((item) => item.trigger >= startX - 120);
-    if (game.spawnCursor < 0) game.spawnCursor = definition.spawnPlan.length;
+    game.spawnCursor = activeSpawnPlan.findIndex((item) => item.trigger >= startX - 120);
+    if (game.spawnCursor < 0) game.spawnCursor = activeSpawnPlan.length;
     if (target === 3) {
       definition.stones.forEach((stone, index) => { if (stone.trigger < startX - 80) triggeredStones.add(index); });
     }
@@ -4037,6 +4389,8 @@ function loadLevel(levelIndex, options = {}) {
     game.spawnCursor = spawnPlan.findIndex((item) => item.trigger >= startX - 120);
     if (game.spawnCursor < 0) game.spawnCursor = spawnPlan.length;
   }
+  if (options.amuletSnapshot) restoreLevelAmuletFromCheckpoint(options.amuletSnapshot);
+  else resetLevelAmuletForNewAttempt();
   levelNumber.textContent = `${CAMPAIGN_ROMAN_LEVELS[target]} / XV`;
   updateHUD();
   pauseOverlay.classList.remove("visible");
@@ -4058,9 +4412,11 @@ function completeBossEncounter() {
   game.bossVictoryPending = false;
   game.bossEncounterState = "complete";
   game.arenaLocked = false;
+  releaseAttackInput();
   cancelBossSpeech("boss encounter complete");
   bossFloorWarnings.length = 0;
   clearAllProjectiles("boss encounter complete");
+  clearSoulCoins();
   game.vehicleAttackActive = false;
   bossVehicle = null;
   SoundManager.setBossTension(false);
@@ -4094,7 +4450,7 @@ function advanceToNextLevel() {
   endOverlay.classList.remove("visible");
   input.left = false;
   input.right = false;
-  input.attackHeld = false;
+  releaseAttackInput();
   releaseTransientVoices();
 }
 
@@ -4105,7 +4461,7 @@ function updateTransition(dt) {
   if (game.transitionTimer > 0) return;
   const target = game.transitionTarget;
   try {
-    loadLevel(target, { preserveScore: true, resetReason: `transition to level ${target + 1}` });
+    loadLevel(target, { preserveScore: true, preserveLives: true, resetReason: `transition to level ${target + 1}` });
     game.lastTransitionError = "none";
   } catch (error) {
     game.lastTransitionError = error && error.message ? error.message : String(error);
@@ -4131,8 +4487,14 @@ function loadCheckpoint() {
   const checkpointId = game.checkpointId;
   const checkpointX = game.checkpointX;
   const checkpointScore = game.checkpointScore;
+  const amuletSnapshot = {
+    state: game.levelAmuletState,
+    spawnCount: game.levelAmuletSpawnCount,
+    collected: game.amuletCollectedThisAttempt,
+    shattered: game.amuletShatteredThisAttempt
+  };
   game.score = checkpointScore;
-  loadLevel(game.currentLevel, { checkpointId, checkpointX, checkpointScore, checkpointRestart: true, preserveScore: true, resetReason: "checkpoint restart" });
+  loadLevel(game.currentLevel, { checkpointId, checkpointX, checkpointScore, checkpointRestart: true, preserveScore: true, amuletSnapshot, resetReason: "checkpoint restart" });
   playSound("restart");
 }
 
@@ -4141,6 +4503,7 @@ function finishChapter() {
   unlockNextLevel();
   cancelBossSpeech("final campaign victory");
   game.mode = "victory";
+  releaseAttackInput();
   setPlayerAnimationState("victoryIdle");
   endTitle.textContent = "GRAVE KNIGHT COMPLETE";
   endMessage.textContent = "All fifteen rival gates have fallen";
@@ -4597,6 +4960,7 @@ function drawCampaignWorld() {
   drawBossFloorWarnings();
   if (bossVehicle) drawBossVehicle(bossVehicle);
   for (const drop of drops) if (drop.x >= visibleMin && drop.x <= visibleMax) drawDrop(drop);
+  drawSoulCoins(visibleMin, visibleMax);
   for (const enemy of enemies) if (enemy.x + enemy.w >= visibleMin && enemy.x <= visibleMax) drawEnemy(enemy);
   drawFallingStones();
   drawProjectiles();
@@ -4982,10 +5346,30 @@ function drawCampaignForeground(visibleMin, visibleMax) {
       ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 5, y + 15); ctx.stroke();
     }
   }
-  for (let x = Math.max(0, Math.floor(visibleMin / 54) * 54); x < visibleMax; x += 54) {
-    if (level === 3 && !hasGroundAt(x)) continue;
-    const color = level === 1 ? "rgba(31,65,55,.7)" : level === 2 ? "rgba(83,60,44,.55)" : "rgba(54,60,66,.58)";
-    ctx.fillStyle = color; ctx.fillRect(x, GROUND_Y + 12, 10 + seededNoise(x) * 18, 3);
+  drawForegroundVegetation(visibleMin, visibleMax);
+}
+
+function drawForegroundVegetation(visibleMin, visibleMax) {
+  if (!OUTDOOR_GRASS_LEVELS.has(game.currentLevel)) return;
+  const difficulty = getLevelDifficulty();
+  const palette = game.currentLevel === 1 ? ["#31584e", "#263f38", "#506052"]
+    : game.currentLevel >= 12 ? ["#344649", "#4d5145", "#273b3c"] : ["#344b39", "#4e553d", "#303d35"];
+  const start = Math.max(0, Math.floor(visibleMin / 38) * 38);
+  for (let clusterX = start; clusterX < visibleMax; clusterX += 38) {
+    if (!hasGroundAt(clusterX) || seededNoise(clusterX * .17 + game.currentLevel) < .18) continue;
+    const playerDistance = Math.abs(clusterX - (player.x + player.w / 2));
+    const footBend = playerDistance < 58 ? (1 - playerDistance / 58) * (player.vx >= 0 ? 7 : -7) : 0;
+    for (let blade = 0; blade < 5; blade++) {
+      const seed = clusterX * .31 + blade * 19.7 + game.currentLevel * 71;
+      const baseX = clusterX + seededNoise(seed) * 30;
+      const height = 7 + seededNoise(seed + 3) * 15;
+      const wind = Math.sin(game.time * (1.05 + seededNoise(seed + 8) * .35) + seed) * 2.2 * difficulty.wind + footBend;
+      ctx.strokeStyle = palette[Math.floor(seededNoise(seed + 11) * palette.length)];
+      ctx.lineWidth = .8 + seededNoise(seed + 5) * .7;
+      ctx.beginPath(); ctx.moveTo(baseX, GROUND_Y + 1);
+      ctx.quadraticCurveTo(baseX + wind * .28, GROUND_Y - height * .52, baseX + wind, GROUND_Y - height);
+      ctx.stroke();
+    }
   }
 }
 
@@ -5103,22 +5487,14 @@ function drawWorld() {
   ctx.fillStyle = "#61705c";
   ctx.fillRect(-100, GROUND_Y - 3, WORLD_W + 200, 4);
 
-  const firstGrass = Math.max(0, Math.floor(visibleMin / 24) * 24);
-  for (let x = firstGrass; x < visibleMax; x += 24) {
-    const height = 4 + seededNoise(x) * 12;
-    ctx.strokeStyle = seededNoise(x + 2) > .5 ? "#435745" : "#2d4538";
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    const wind = Math.sin(game.time * 1.9 + x * .035) * 2.2;
-    ctx.moveTo(x, GROUND_Y); ctx.quadraticCurveTo(x - 3 + wind * .3, GROUND_Y - height * .5, x + (seededNoise(x + 4) - .5) * 8 + wind, GROUND_Y - height);
-    ctx.stroke();
-  }
+  drawForegroundVegetation(visibleMin, visibleMax);
 
   for (let x = Math.max(100, Math.floor(visibleMin / 170) * 170); x < visibleMax; x += 170) drawSmallStone(x + seededNoise(x) * 70, GROUND_Y + 17, seededNoise(x + 3));
   for (const grave of graves) if (grave.x + grave.w >= visibleMin && grave.x <= visibleMax) drawGrave(grave);
   if (game.bossSpawned || game.arenaGateProgress > 0) drawArenaGates();
   drawCheckpoint();
   for (const drop of drops) if (drop.x >= visibleMin && drop.x <= visibleMax) drawDrop(drop);
+  drawSoulCoins(visibleMin, visibleMax);
   for (const enemy of enemies) if (enemy.x + enemy.w >= visibleMin && enemy.x <= visibleMax) drawEnemy(enemy);
   drawProjectiles();
   drawPlayer();
@@ -5918,12 +6294,63 @@ function drawGraveWarden(enemy) {
 }
 
 function drawDrop(drop) {
-  ctx.save(); ctx.translate(drop.x + 13, drop.y + 13);
-  ctx.shadowColor = drop.weapon === "torch" ? "#ff742d" : "#79d8f0"; ctx.shadowBlur = 15;
-  const orb = ctx.createRadialGradient(-4, -5, 2, 0, 0, 14);
-  orb.addColorStop(0, "#fff7d2"); orb.addColorStop(.35, drop.weapon === "torch" ? "#e45f2c" : "#62b7ca"); orb.addColorStop(1, "rgba(20,30,40,.15)");
-  ctx.fillStyle = orb; ctx.beginPath(); ctx.arc(0, 0, 13, 0, Math.PI * 2); ctx.fill();
-  ctx.shadowBlur = 0; ctx.strokeStyle = "rgba(255,255,255,.55)"; ctx.stroke();
+  ctx.save(); ctx.translate(drop.x + 13, drop.y + 20);
+  ctx.globalAlpha = .42; ctx.fillStyle = "#020407"; ctx.beginPath(); ctx.ellipse(0, 9, 20, 4, 0, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
+  if (drop.kind === "cinderwindAmulet") {
+    ctx.rotate(Math.sin(game.time * 1.4 + drop.x) * .035);
+    ctx.strokeStyle = "#3b464a"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(0, -19, 7, Math.PI * .12, Math.PI * .88); ctx.stroke();
+    ctx.fillStyle = "#11171b"; ctx.strokeStyle = "#687a82"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(-14,-13); ctx.lineTo(10,-16); ctx.lineTo(17,-5); ctx.lineTo(12,14); ctx.lineTo(-11,16); ctx.lineTo(-17,4); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = "#78b6ca"; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(-9,-7); ctx.lineTo(0,-11); ctx.lineTo(8,-5); ctx.lineTo(2,1); ctx.lineTo(9,7); ctx.stroke();
+    ctx.strokeStyle = "#a9443c"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-7,10); ctx.lineTo(-2,3); ctx.lineTo(3,11); ctx.stroke();
+    ctx.fillStyle = "rgba(111,151,164,.2)"; ctx.beginPath(); ctx.arc(0,0,23,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle = "rgba(111,130,134,.55)";
+    for (let ash = 0; ash < 3; ash++) {
+      const ashX = -9 + ash * 8 + Math.sin(game.time * 1.7 + ash + drop.x) * 3;
+      const ashY = -24 - ((game.time * (5 + ash) + ash * 7) % 15);
+      ctx.fillRect(ashX, ashY, 1.5, 1.5);
+    }
+  } else if (drop.kind === "score" || drop.kind === "soul") {
+    ctx.fillStyle = drop.kind === "soul" ? "#79c9d5" : "#d2bd72"; ctx.beginPath(); ctx.moveTo(0,-12); ctx.lineTo(9,0); ctx.lineTo(0,12); ctx.lineTo(-9,0); ctx.closePath(); ctx.fill();
+  } else if (drop.weapon === "torch") {
+    ctx.rotate(-.28); ctx.strokeStyle = "#5b3b29"; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(-14,8); ctx.lineTo(10,-7); ctx.stroke();
+    const flicker = Math.sin(game.time * 17 + drop.x) * 2;
+    ctx.fillStyle = "#ffb244"; ctx.beginPath(); ctx.moveTo(8,-8); ctx.quadraticCurveTo(3+flicker,-19,13,-22); ctx.quadraticCurveTo(19,-13,12,-6); ctx.fill();
+    ctx.fillStyle = "#fff0a4"; ctx.beginPath(); ctx.ellipse(11,-13,3,6,.2,0,Math.PI*2); ctx.fill();
+  } else if (drop.weapon === "dagger") {
+    ctx.rotate(-.35); ctx.fillStyle = "#c8d0d1"; ctx.strokeStyle = "#59666b"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(-18,2); ctx.lineTo(13,-4); ctx.lineTo(20,0); ctx.lineTo(13,4); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = "#9b7248"; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(-19,0); ctx.lineTo(-9,0); ctx.stroke();
+  } else {
+    ctx.rotate(-.22); ctx.strokeStyle = "#aeb9b8"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-24,5); ctx.lineTo(20,-5); ctx.stroke();
+    ctx.fillStyle = "#d8dedb"; ctx.beginPath(); ctx.moveTo(24,-6); ctx.lineTo(14,-11); ctx.lineTo(17,-3); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "#785b3d"; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(-24,5); ctx.lineTo(-14,3); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawSoulCoins(visibleMin, visibleMax) {
+  ctx.save();
+  for (const coin of soulCoins) {
+    if (coin.x < visibleMin || coin.x > visibleMax) continue;
+    const fade = coin.life < 2 ? clamp(coin.life / 2, 0, 1) : 1;
+    const spinWidth = 2.2 + Math.abs(Math.cos(coin.spin)) * 4.2;
+    ctx.globalAlpha = fade * .35;
+    ctx.fillStyle = "#020305";
+    ctx.beginPath(); ctx.ellipse(coin.x, Math.min(GROUND_Y + 1, coin.y + 8), 7, 2.4, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = fade;
+    ctx.fillStyle = "#806331";
+    ctx.strokeStyle = "#d0ad61";
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.ellipse(coin.x, coin.y, spinWidth, 6, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = Math.sin(coin.spin) > 0 ? "#75aeb8" : "#9b4438";
+    ctx.lineWidth = .8;
+    ctx.beginPath(); ctx.moveTo(coin.x - spinWidth * .45, coin.y + 1); ctx.lineTo(coin.x, coin.y - 2.5); ctx.lineTo(coin.x + spinWidth * .45, coin.y + 1); ctx.stroke();
+    if (Math.abs(Math.cos(coin.spin)) > .88) {
+      ctx.fillStyle = "rgba(237,215,153,.72)"; ctx.fillRect(coin.x - 1, coin.y - 5, 1, 3);
+    }
+  }
   ctx.restore();
 }
 
@@ -6055,10 +6482,12 @@ function update(dt) {
 function frame(timestamp) {
   const dt = Math.min(1 / 30, Math.max(0, (timestamp - lastTime) / 1000));
   lastTime = timestamp;
+  game.fpsEstimate = lerp(game.fpsEstimate || 60, dt > 0 ? 1 / dt : 60, .08);
   update(dt);
   render();
   updateAudioDebugPanel(timestamp);
   updateCampaignDebugPanel(timestamp);
+  input.attackPressedThisFrame = false;
   requestAnimationFrame(frame);
 }
 
@@ -6079,7 +6508,10 @@ for (const button of touchButtons) {
       input.jumpHeld = pressed;
       if (!pressed && player.vy < -120) player.vy *= 0.48;
     }
-    if (action === "attack") input.attackHeld = pressed && game.mode === "running";
+    if (action === "attack") {
+      if (pressed && game.mode === "running") input.attackHeld = true;
+      else releaseAttackInput();
+    }
     if (action === "left" || action === "right") input[action] = pressed && game.mode === "running";
     if (pressed && game.mode === "running" && (action === "jump" || action === "attack")) queueAction(action);
   };
@@ -6095,7 +6527,7 @@ for (const button of touchButtons) {
     button.classList.remove("pressed");
     if (action === "left" || action === "right") input[action] = false;
     if (action === "jump") input.jumpHeld = false;
-    if (action === "attack") input.attackHeld = false;
+    if (action === "attack") releaseAttackInput();
   });
   button.addEventListener("contextmenu", (event) => event.preventDefault());
 }
@@ -6110,6 +6542,7 @@ const weaponElement = document.getElementById("weapon");
 const weaponDetailElement = document.getElementById("weaponDetail");
 const levelNumber = document.getElementById("levelNumber");
 const weaponToast = document.getElementById("weaponToast");
+const amuletIcon = document.getElementById("amuletIcon");
 const bossIntroOverlay = document.getElementById("bossIntroOverlay");
 const bossIntroName = document.getElementById("bossIntroName");
 const bossIntroDialogue = document.getElementById("bossIntroDialogue");
@@ -6191,8 +6624,28 @@ function updateCampaignDebugPanel(timestamp = performance.now()) {
   const rivalSpeech = RivalSpeech.debugState();
   const campaignBoss = activeCampaignBoss();
   const rangedProfile = currentRangedProfile();
+  const difficulty = getLevelDifficulty();
+  const regularEnemies = enemies.filter((enemy) => !enemy.dead && enemy.type !== "boss" && enemy.type !== "campaignBoss");
+  const activeGrassClusters = OUTDOOR_GRASS_LEVELS.has(game.currentLevel) ? Math.ceil(VIEW_W / 38) : 0;
   campaignDebugPanel.textContent = [
     `Level: ${game.currentLevel + 1} — ${currentLevelDefinition().name}`,
+    `Player lives: ${player.lives} / ${MAX_PLAYER_LIVES}`,
+    `Amulet state: ${game.levelAmuletState}`,
+    `Amulet spawn count: ${game.levelAmuletSpawnCount}`,
+    `Amulet collected: ${game.amuletCollectedThisAttempt ? "yes" : "no"}`,
+    `Amulet shattered: ${game.amuletShatteredThisAttempt ? "yes" : "no"}`,
+    `activeSoulCoinCount: ${soulCoins.length}`,
+    `soulCoinsCollectedThisLevel: ${game.soulCoinsCollectedThisLevel}`,
+    `soulCoinScoreThisLevel: ${game.soulCoinScoreThisLevel}`,
+    `lastCoinDropEnemyType: ${game.lastCoinDropEnemyType}`,
+    `cinderwindAmuletState: ${game.levelAmuletState}`,
+    `cinderwindAmuletMustNotBreakOnWeaponPickup: true`,
+    `attackJustPressed: ${input.attackPressedThisFrame ? "yes" : "no"}`,
+    `attackHeld: ${input.attackHeld ? "yes" : "no"}`,
+    `Autofire active: ${input.autofireActive ? "yes" : "no"}`,
+    `Autofire grace timer: ${input.attackHoldTime.toFixed(2)}s / ${CINDERWIND_HOLD_GRACE.toFixed(2)}s`,
+    `Autofire cooldown: ${input.autofireCooldown.toFixed(2)}s`,
+    `Ranged weapon: ${WEAPONS[player.weapon].kind === "projectile" ? player.weapon : "none"}`,
     `Active boss: ${profile ? profile.healthLabel : game.currentLevel === 0 && game.bossSpawned ? "VELKO" : "none"}`,
     `Boss profile: ${profile ? profile.id : game.currentLevel === 0 && game.bossSpawned ? "velko1" : "none"}`,
     `Boss phase: ${game.bossPhase}`,
@@ -6200,15 +6653,30 @@ function updateCampaignDebugPanel(timestamp = performance.now()) {
     `game.mode: ${game.mode}`,
     `TODOR object exists: ${campaignBoss && campaignBoss.bossId === "todor" ? "yes" : "no"}`,
     `TODOR SUV exists: ${bossVehicle && profile && profile.bossId === "todor" ? "yes" : "no"}`,
-    `Active enemies: ${activeEnemyCount()}`,
+    `Active boss minions: ${activeBossMinionCount()} / ${difficulty.summonLimit}`,
+    `Active regular enemies: ${regularEnemies.length}`,
+    `Grave Gunners: ${regularEnemies.filter((enemy) => enemy.type === "graveGunner").length}`,
+    `Flying enemies: ${regularEnemies.filter((enemy) => enemy.type === "lanternWraith").length}`,
     `Active projectiles: ${projectiles.length}`,
     `Pizza projectiles: ${activePizzaProjectileCount()}`,
     `Money bundles: ${activeMoneyBundleCount()}`,
     `Zombie bolts: ${projectileTypeCount("zombieBolt")}`,
     `Wraith projectiles: ${activeLanternOrbCount()}`,
     `Ranged threat budget: ${hostileProjectileCount()} / ${rangedProfile ? rangedProfile.hostileCap : "legacy"}`,
+    `Gunner speed multiplier: ${rangedProfile ? rangedProfile.gunnerSpeed.toFixed(2) : "1.00"}x`,
+    `Wraith speed multiplier: ${rangedProfile ? rangedProfile.wraithSpeed.toFixed(2) : "1.00"}x`,
+    `Encounter pressure: ${difficulty.encounterPressure.toFixed(2)}x`,
+    `Boss pressure: recovery ${difficulty.recoveryScale.toFixed(2)}x, summons ${difficulty.summonLimit}/${difficulty.summonBudget}`,
+    `Ranged fire gate: ${Math.max(0, game.rangedNextShotAt - game.time).toFixed(2)}s`,
+    `Grass clusters visible: ~${activeGrassClusters}`,
+    `Ambient/total particles: ${particles.length}`,
+    `Atmosphere: ${ATMOSPHERE_PROFILES[game.currentLevel]}`,
+    `Wind intensity: ${difficulty.wind.toFixed(2)}`,
+    `FPS estimate: ${(game.fpsEstimate || 60).toFixed(0)}`,
     `Vehicle attack: ${game.vehicleAttackActive ? "yes" : "no"}`,
     `Boss speech: ${BossSpeech.isActive() || RivalSpeech.isActive() ? "yes" : "no"}`,
+    `Boss voice: ${profile && profile.bossId === "todor" ? "Bulgarian preferred TODOR" : "Bulgarian preferred VELKO"}`,
+    `Boss pitch/rate: ${profile && profile.bossId === "todor" ? "0.46 / 0.74" : "0.38 / 0.68"}`,
     `Subtitle: ${velkoSubtitleState.active ? "yes" : "no"}`,
     `Checkpoint: ${game.checkpointId || "level start"}`,
     `Highest unlocked: ${game.highestUnlockedLevel + 1}`,
@@ -6229,20 +6697,26 @@ function updateHUD() {
   weaponElement.textContent = WEAPONS[player.weapon].name;
   weaponDetailElement.textContent = WEAPONS[player.weapon].detail;
   livesElement.textContent = "";
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < MAX_PLAYER_LIVES; i++) {
     const icon = document.createElement("i");
     icon.className = `life-icon${i >= player.lives ? " lost" : ""}`;
     livesElement.appendChild(icon);
   }
   livesElement.setAttribute("aria-label", `${player.lives} lives`);
+  amuletIcon.hidden = game.levelAmuletState !== "active";
+  amuletIcon.classList.toggle("autofire-active", game.levelAmuletState === "active" && input.autofireActive);
 }
 
-function showWeaponToast(weapon) {
-  weaponToast.textContent = `Equipped: ${WEAPONS[weapon].name}`;
+function showStatusToast(message, duration = 1.35) {
+  weaponToast.textContent = message;
   weaponToast.classList.remove("visible");
   void weaponToast.offsetWidth;
   weaponToast.classList.add("visible");
-  game.weaponToastTimer = 1.35;
+  game.weaponToastTimer = duration;
+}
+
+function showWeaponToast(weapon) {
+  showStatusToast(`Equipped: ${WEAPONS[weapon].name}`);
 }
 
 function startGame() {
@@ -6263,7 +6737,7 @@ function startGame() {
       spawnEnemy("boss", 6920);
     } else {
       const definition = currentLevelDefinition();
-      game.spawnCursor = definition.spawnPlan.length;
+      game.spawnCursor = activeSpawnPlan.length;
       player.x = definition.exitX;
       game.exitState = "boss";
       startBossEncounter(definition.bossProfile);
@@ -6285,7 +6759,7 @@ function setPaused(paused) {
     input.left = false;
     input.right = false;
     input.jumpHeld = false;
-    input.attackHeld = false;
+    releaseAttackInput();
     playSound("pause");
     pauseMusic();
     pauseOverlay.classList.add("visible");
@@ -6306,12 +6780,14 @@ function togglePause() {
 
 function finishGame(victory) {
   clearCampaignBossIntroFallback();
+  releaseAttackInput();
   cancelBossSpeech("game over or victory");
   stopPizzaEncounter(false);
   bossFloorWarnings.length = 0;
   bossIntroOverlay.classList.remove("visible", "leaving", "campaign");
   bossIntroOverlay.setAttribute("aria-hidden", "true");
   clearAllProjectiles(victory ? "victory screen" : "game over");
+  clearSoulCoins();
   game.vehicleAttackActive = false;
   bossVehicle = null;
   if (!victory) {
@@ -6368,6 +6844,7 @@ for (const button of document.querySelectorAll("[data-back-title]")) {
     cancelBossSpeech("back to title");
     stopPizzaEncounter(false);
     clearAllProjectiles("back to title");
+    clearSoulCoins();
     bossFloorWarnings.length = 0;
     bossVehicle = null;
     window.location.reload();
