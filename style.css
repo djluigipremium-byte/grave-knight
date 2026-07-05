@@ -368,11 +368,55 @@ button { font: inherit; }
 
 .overlay.visible { opacity: 1; visibility: visible; pointer-events: auto; }
 
-.title-overlay { z-index: 8; background: radial-gradient(circle at 50% 38%, rgba(24, 30, 48, .72), rgba(3, 5, 10, .96)); }
+.title-overlay {
+  z-index: 8;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 38%, rgba(24, 30, 48, .72), rgba(3, 5, 10, .96));
+}
+.title-overlay::before,
+.title-overlay::after {
+  content: "";
+  position: absolute;
+  inset: 12% -20%;
+  pointer-events: none;
+  opacity: .32;
+  background:
+    radial-gradient(ellipse at 24% 58%, rgba(110, 156, 172, .22), transparent 34%),
+    radial-gradient(ellipse at 72% 40%, rgba(72, 112, 140, .18), transparent 36%);
+  animation: title-mist 9s ease-in-out infinite alternate;
+}
+.title-overlay::after {
+  inset: 30% -24% 4%;
+  opacity: .2;
+  background:
+    radial-gradient(ellipse at 60% 66%, rgba(150, 64, 52, .16), transparent 32%),
+    radial-gradient(ellipse at 30% 44%, rgba(96, 128, 148, .14), transparent 38%);
+  animation-duration: 13s;
+  animation-direction: alternate-reverse;
+}
+@keyframes title-mist {
+  from { transform: translate3d(-2.5%, 1.5%, 0) scale(1); }
+  to { transform: translate3d(2.5%, -1.5%, 0) scale(1.07); }
+}
+.title-overlay .panel { position: relative; z-index: 1; background: linear-gradient(150deg, rgba(16, 20, 33, .9), rgba(6, 8, 14, .93)); }
 .title-overlay .panel h2 {
+  margin-bottom: 2px;
   font-size: clamp(38px, 8vw, 84px);
   letter-spacing: .14em;
   text-indent: .14em;
+  color: #f2e9cf;
+  text-shadow: 0 1px 0 #6c5a35, 0 4px 0 #472025, 0 7px 14px rgba(0, 0, 0, .8), 0 0 34px rgba(226, 200, 142, .16);
+}
+.title-overlay .panel h2::after {
+  content: "";
+  display: block;
+  width: 42%;
+  height: 2px;
+  margin: 14px auto 0;
+  background: linear-gradient(90deg, transparent, rgba(178, 62, 52, .85), transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .title-overlay::before, .title-overlay::after { animation: none; }
 }
 .title-tagline {
   margin-top: 0;
@@ -423,6 +467,19 @@ button { font: inherit; }
   box-shadow: 0 24px 70px #000, inset 0 0 58px rgba(75, 125, 156, .12);
 }
 #endOverlay.victory .panel h2 { text-shadow: 0 4px 0 #223650, 0 0 25px rgba(142, 203, 213, .16); }
+
+#endOverlay.defeat {
+  background: radial-gradient(circle at 50% 46%, rgba(58, 14, 14, .55), rgba(6, 2, 3, .95));
+}
+#endOverlay.defeat .panel {
+  border-color: rgba(158, 84, 74, .5);
+  outline-color: rgba(178, 52, 44, .55);
+  box-shadow: 0 24px 70px #000, inset 0 0 58px rgba(142, 38, 32, .13);
+}
+#endOverlay.defeat .panel h2 {
+  color: #e8cfc2;
+  text-shadow: 0 4px 0 #4a1210, 0 0 28px rgba(206, 74, 58, .25);
+}
 
 .panel h2 {
   margin: 4px 0 13px;

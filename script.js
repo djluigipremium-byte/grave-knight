@@ -4537,7 +4537,7 @@ function loadLevel(levelIndex, options = {}) {
   updateHUD();
   pauseOverlay.classList.remove("visible");
   endOverlay.classList.remove("visible");
-  endOverlay.classList.remove("victory");
+  endOverlay.classList.remove("victory", "defeat");
   completionList.hidden = true;
   completionList.textContent = "";
   nextLevelButton.hidden = true;
@@ -4577,8 +4577,18 @@ function completeBossEncounter() {
   endTitle.textContent = game.currentLevel === 4 ? "ACT I COMPLETE" : "LEVEL COMPLETE";
   endMessage.textContent = currentLevelDefinition().name;
   endScore.textContent = String(game.score).padStart(6, "0");
-  completionList.hidden = true;
   completionList.textContent = "";
+  const completionStats = [
+    `Souls claimed — ${game.soulCoinsCollectedThisLevel}`,
+    `Level score — ${String(Math.max(0, game.score - game.levelStartScore)).padStart(5, "0")}`,
+    `Lives remaining — ${player.lives} of ${MAX_PLAYER_LIVES}`
+  ];
+  for (const statLine of completionStats) {
+    const row = document.createElement("div");
+    row.textContent = statLine;
+    completionList.appendChild(row);
+  }
+  completionList.hidden = false;
   nextLevelButton.hidden = false;
   restartButton.textContent = "Restart Level";
   endOverlay.classList.add("victory", "visible");
@@ -7161,6 +7171,7 @@ function finishGame(victory) {
   nextLevelButton.hidden = true;
   completionList.hidden = true;
   endOverlay.classList.toggle("victory", victory);
+  endOverlay.classList.toggle("defeat", !victory);
   stopMusic();
   releaseTransientVoices();
   playSound(victory ? "victory" : "gameover");
