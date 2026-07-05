@@ -225,6 +225,7 @@ const game = {
   amuletShatteredThisAttempt: false,
   soulCoinsCollectedThisLevel: 0,
   soulCoinScoreThisLevel: 0,
+  eliteSpawnedThisLevel: false,
   lastCoinDropEnemyType: "none",
   lastCoinSoundAt: -99
 };
@@ -507,6 +508,7 @@ const ELITE_TUNING = Object.freeze({
   healthScale: 1.9, speedScale: 1.1, scoreScale: 2, soulCoinBonus: 3,
   eligibleTypes: new Set(["bone", "shieldUndead", "boulevardGhoul", "graveGunner", "lanternWraith"])
 });
+const ENEMY_TELEGRAPH_STATES = new Set(["orbWindup", "gunnerAim", "dashWindup"]);
 const BLACKOUT_SURVIVAL_WAVES = Object.freeze([
   { at: .8, enemies: [["dead", 4310], ["dead", 4660]] },
   { at: 6.6, enemies: [["boulevardGhoul", 4580], ["dead", 4210]] },
@@ -2810,9 +2812,15 @@ function spawnEnemy(type, x) {
   const floating = type === "lanternWraith";
   const difficulty = getLevelDifficulty();
   const eliteAlive = enemies.some((other) => other.elite && !other.dead);
-  const elite = ELITE_TUNING.eligibleTypes.has(type) && !eliteAlive && difficulty.eliteChance > 0
-    && game.bossEncounterState === "idle"
-    && seededNoise(nextEnemyId * 12.9 + game.levelTime * 3.7) < difficulty.eliteChance;
+  const eliteEligible = ELITE_TUNING.eligibleTypes.has(type) && !eliteAlive
+    && difficulty.eliteChance > 0 && game.bossEncounterState === "idle";
+  // Every level with elites enabled guarantees at least one memorable elite
+  // in its second half, even if the random rolls came up empty.
+  const checkpointX = currentLevelDefinition().checkpoint ? currentLevelDefinition().checkpoint.x : WORLD_W * .5;
+  const guaranteedElite = eliteEligible && !game.eliteSpawnedThisLevel && x >= checkpointX;
+  const elite = eliteEligible && (guaranteedElite
+    || seededNoise(nextEnemyId * 12.9 + game.levelTime * 3.7) < difficulty.eliteChance);
+  if (elite) game.eliteSpawnedThisLevel = true;
   const scaledHealth = stats.health * difficulty.enemyHealthScale * (elite ? ELITE_TUNING.healthScale : 1);
   const scaledSpeed = stats.speed * difficulty.enemySpeedScale * (elite ? ELITE_TUNING.speedScale : 1);
   const scaledScore = Math.round(stats.score * (elite ? ELITE_TUNING.scoreScale : 1));
@@ -3112,6 +3120,11 @@ function updateEnemies(dt) {
     enemy.anim += dt * (enemy.type === "bone" ? 8 : enemy.type === "pizzaZombie" ? 4.2 : enemy.type === "boulevardGhoul" ? 10 : enemy.type === "graveGunner" ? 4.5 : 5);
     enemy.hurtTimer = Math.max(0, enemy.hurtTimer - dt);
     enemy.flashTimer = Math.max(0, enemy.flashTimer - dt);
+    if (enemy.elite && enemy.state === "active" && Math.random() < dt * 3.4) {
+      emitParticle({ x: enemy.x + enemy.w * (.25 + Math.random() * .5), y: enemy.y + enemy.h * (.3 + Math.random() * .5),
+        vx: (Math.random() - .5) * 16, vy: -22 - Math.random() * 20, size: 1.4 + Math.random() * 1.4,
+        life: .55, maxLife: .55, color: Math.random() > .4 ? "#c95446" : "#8a2e30", gravity: -12, kind: "ember", source: "elite" });
+    }
 
     if (enemy.state === "intro") continue;
 
@@ -4445,6 +4458,7 @@ function loadLevel(levelIndex, options = {}) {
   game.ambientPulse = 0;
   game.checkpointId = options.checkpointId || null;
   game.checkpointX = options.checkpointX || 120;
+  game.eliteSpawnedThisLevel = false;
   game.checkpointScore = options.checkpointScore ?? game.score;
   game.safeAnchorX = options.checkpointX || 120;
   if (!options.preserveScore) game.score = options.score ?? game.score;
@@ -6149,6 +6163,13 @@ function drawEnemy(enemy) {
   ctx.translate(enemy.x + enemy.w / 2, enemy.y + enemy.h + emergeOffset);
   const directedType = enemy.type === "boss" || enemy.type === "campaignBoss" || enemy.type === "shieldUndead" || enemy.type === "boulevardGhoul" || enemy.type === "lanternWraith" || enemy.type === "graveGunner";
   const direction = directedType ? enemy.facing : Math.sign(player.x - enemy.x) || 1;
+  if (ENEMY_TELEGRAPH_STATES.has(enemy.state) && !enemy.dead) {
+    // Unified ground warning under any enemy winding up a dangerous attack.
+    const pulse = .55 + Math.sin(game.time * 14) * .25;
+    ctx.strokeStyle = `rgba(206,84,66,${pulse * .6})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.ellipse(0, 1, enemy.w * .78, 7, 0, 0, Math.PI * 2); ctx.stroke();
+  }
   if (enemy.elite && !enemy.dead && enemy.state !== "emerging") {
     const elitePulse = .8 + Math.sin(game.time * 3.4 + enemy.id) * .2;
     ctx.globalAlpha = .42 * elitePulse;
@@ -6160,6 +6181,13 @@ function drawEnemy(enemy) {
     ctx.rotate(Math.PI / 4);
     ctx.fillRect(-4, -4, 8, 8);
     ctx.restore();
+    if (enemy.health < enemy.maxHealth) {
+      const barWidth = 34;
+      ctx.fillStyle = "rgba(6,8,12,.8)";
+      ctx.fillRect(-barWidth / 2 - 1, -enemy.h - 27, barWidth + 2, 5);
+      ctx.fillStyle = "#b2453c";
+      ctx.fillRect(-barWidth / 2, -enemy.h - 26, barWidth * clamp(enemy.health / enemy.maxHealth, 0, 1), 3);
+    }
   }
   ctx.scale(direction, 1);
   if (enemy.elite) ctx.scale(1.1, 1.1);
