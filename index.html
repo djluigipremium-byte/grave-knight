@@ -17,6 +17,7 @@
       <div class="hud-item level"><span>Level</span><strong id="levelNumber">I / XV</strong></div>
       <div class="hud-actions">
         <button type="button" class="hud-button" id="soundButton" aria-label="Toggle sound">Sound: On</button>
+        <button type="button" class="hud-button" id="fullscreenButton" aria-label="Toggle fullscreen" hidden>Full<br>Screen</button>
         <button type="button" class="hud-button pause-button" id="pauseButton" aria-label="Pause game">Pause</button>
       </div>
     </header>
@@ -37,6 +38,17 @@
       <div class="velko-subtitle" id="velkoSubtitle" aria-hidden="true">
         <strong id="bossSubtitleSpeaker">VELKO</strong>
         <p id="velkoSubtitleText"></p>
+      </div>
+      <div class="overlay title-overlay" id="titleOverlay">
+        <div class="panel">
+          <h2>GRAVE KNIGHT</h2>
+          <p class="title-tagline">One knight against the hungry dark.</p>
+          <div class="overlay-actions">
+            <button type="button" id="startButton">Begin</button>
+            <button type="button" id="continueButton" class="secondary" hidden>Continue</button>
+          </div>
+          <p class="title-controls">A / D move &middot; W or Space jump &middot; J or X attack<br>Touch controls appear on mobile</p>
+        </div>
       </div>
       <div class="overlay" id="pauseOverlay">
         <div class="panel">
@@ -62,6 +74,8 @@
         </div>
       </div>
     </section>
+
+    <p class="rotate-hint" aria-hidden="true">Rotate your phone for the best view</p>
 
     <section class="touch-controls" aria-label="Touch controls">
       <div class="move-controls">

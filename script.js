@@ -11,12 +11,32 @@ const VIEW_H = 540;
 const GROUND_Y = 430;
 let WORLD_W = 7600;
 
+// Render quality knobs, tuned once for the device so phones keep a solid
+// frame rate while desktops get denser atmosphere.
+const QUALITY = { particleBudget: 48, ambientInterval: 1, dprCap: 2 };
+(function detectQuality() {
+  const coarse = typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+  const shortEdge = Math.min(window.screen ? window.screen.width || 1024 : 1024, window.screen ? window.screen.height || 768 : 768);
+  const memory = navigator.deviceMemory || 8;
+  if (coarse && (shortEdge <= 480 || memory <= 4)) {
+    QUALITY.particleBudget = 40;
+    QUALITY.ambientInterval = 1.35;
+    QUALITY.dprCap = 1.75;
+  } else if (coarse) {
+    QUALITY.particleBudget = 52;
+    QUALITY.ambientInterval = 1.1;
+  } else {
+    QUALITY.particleBudget = 72;
+    QUALITY.ambientInterval = .85;
+  }
+})();
+
 let renderScaleX = 1;
 let renderScaleY = 1;
 
 function resizeCanvas() {
   const rect = canvas.getBoundingClientRect();
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, QUALITY.dprCap);
   canvas.width = Math.max(1, Math.round(rect.width * dpr));
   canvas.height = Math.max(1, Math.round(rect.height * dpr));
   renderScaleX = canvas.width / VIEW_W;
@@ -66,6 +86,10 @@ function releaseAttackInput() {
 window.addEventListener("keydown", (event) => {
   if (controlKeys.has(event.code)) event.preventDefault();
   unlockAudio();
+  if (game.mode === "title") {
+    if (!event.repeat && (event.code === "Enter" || event.code === "Space")) startFromTitle(0);
+    return;
+  }
   if (!event.repeat && (event.code === "KeyP" || event.code === "Escape")) {
     togglePause();
     return;
@@ -4558,8 +4582,6 @@ function finishChapter() {
 
 const particles = [];
 const particlePool = [];
-// Render quality knobs; tuned once at startup for the device (see detectQuality).
-const QUALITY = { particleBudget: 48, ambientInterval: 1 };
 let MAX_PARTICLES = QUALITY.particleBudget;
 const scorePopups = [];
 
@@ -6648,6 +6670,10 @@ const velkoSubtitle = document.getElementById("velkoSubtitle");
 const bossSubtitleSpeaker = document.getElementById("bossSubtitleSpeaker");
 const velkoSubtitleText = document.getElementById("velkoSubtitleText");
 const pauseOverlay = document.getElementById("pauseOverlay");
+const titleOverlay = document.getElementById("titleOverlay");
+const startButton = document.getElementById("startButton");
+const continueButton = document.getElementById("continueButton");
+const fullscreenButton = document.getElementById("fullscreenButton");
 const endOverlay = document.getElementById("endOverlay");
 const endTitle = document.getElementById("endTitle");
 const endMessage = document.getElementById("endMessage");
@@ -6842,6 +6868,26 @@ function startGame() {
       startBossEncounter(definition.bossProfile);
     }
   }
+  if (campaignDebugMode) playSound("restart");
+  else enterTitleScreen();
+}
+
+function enterTitleScreen() {
+  game.mode = "title";
+  stopMusic();
+  if (game.highestUnlockedLevel > 0) {
+    continueButton.hidden = false;
+    continueButton.textContent = `Continue — Level ${CAMPAIGN_ROMAN_LEVELS[game.highestUnlockedLevel]}`;
+  }
+  titleOverlay.classList.add("visible");
+}
+
+function startFromTitle(levelIndex) {
+  if (game.mode !== "title") return;
+  unlockAudio();
+  titleOverlay.classList.remove("visible");
+  loadLevel(levelIndex, { score: 0, resetReason: levelIndex > 0 ? "continue from title" : "begin from title" });
+  lastTime = performance.now();
   playSound("restart");
 }
 
@@ -6923,6 +6969,23 @@ function finishGame(victory) {
 
 restartButton.addEventListener("click", () => game.mode === "gameover" ? loadCheckpoint() : restartLevel());
 nextLevelButton.addEventListener("click", advanceToNextLevel);
+startButton.addEventListener("click", () => startFromTitle(0));
+continueButton.addEventListener("click", () => startFromTitle(game.highestUnlockedLevel));
+const fullscreenSupported = Boolean(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+fullscreenButton.hidden = !fullscreenSupported;
+fullscreenButton.addEventListener("click", () => {
+  unlockAudio();
+  const active = document.fullscreenElement || document.webkitFullscreenElement;
+  const root = document.documentElement;
+  try {
+    if (active) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else (root.requestFullscreen || root.webkitRequestFullscreen).call(root);
+  } catch (error) {
+    fullscreenButton.hidden = true;
+  }
+});
+document.addEventListener("fullscreenchange", resizeCanvas);
+document.addEventListener("webkitfullscreenchange", resizeCanvas);
 document.getElementById("resumeButton").addEventListener("click", () => setPaused(false));
 document.getElementById("restartLevelButton").addEventListener("click", restartLevel);
 pauseButton.addEventListener("click", () => {
