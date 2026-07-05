@@ -505,8 +505,9 @@ button { font: inherit; }
   .weapon small { max-width: 72px; font-size: 5px; line-height: 1; }
   .amulet-icon { right: 3px; top: 3px; transform: scale(.82); }
   .life-icon { width: 12px; height: 15px; border-width: 1px; }
-  .hud-actions { flex-direction: column; }
-  .hud-button { width: 52px; min-height: 30px; font-size: 7px; border-bottom: 1px solid #292e3a; }
+  .hud-actions { display: grid; grid-template-columns: 1fr 1fr; align-items: stretch; }
+  .hud-button { width: 52px; min-height: 25px; font-size: 7px; border-bottom: 1px solid #292e3a; }
+  .hud-button[hidden] { display: none; }
   .campaign-debug { top: 51px; max-width: 52vw; font-size: 7px; }
 }
 

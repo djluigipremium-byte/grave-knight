@@ -2797,6 +2797,7 @@ function spawnEnemy(type, x) {
   const difficulty = getLevelDifficulty();
   const eliteAlive = enemies.some((other) => other.elite && !other.dead);
   const elite = ELITE_TUNING.eligibleTypes.has(type) && !eliteAlive && difficulty.eliteChance > 0
+    && game.bossEncounterState === "idle"
     && seededNoise(nextEnemyId * 12.9 + game.levelTime * 3.7) < difficulty.eliteChance;
   const scaledHealth = stats.health * difficulty.enemyHealthScale * (elite ? ELITE_TUNING.healthScale : 1);
   const scaledSpeed = stats.speed * difficulty.enemySpeedScale * (elite ? ELITE_TUNING.speedScale : 1);
