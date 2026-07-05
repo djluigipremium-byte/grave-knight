@@ -13,7 +13,7 @@ let WORLD_W = 7600;
 
 // Render quality knobs, tuned once for the device so phones keep a solid
 // frame rate while desktops get denser atmosphere.
-const QUALITY = { particleBudget: 48, ambientInterval: 1, dprCap: 2 };
+const QUALITY = { particleBudget: 48, ambientInterval: 1, dprCap: 2, shakeScale: 1 };
 (function detectQuality() {
   const coarse = typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
   const shortEdge = Math.min(window.screen ? window.screen.width || 1024 : 1024, window.screen ? window.screen.height || 768 : 768);
@@ -22,9 +22,11 @@ const QUALITY = { particleBudget: 48, ambientInterval: 1, dprCap: 2 };
     QUALITY.particleBudget = 40;
     QUALITY.ambientInterval = 1.35;
     QUALITY.dprCap = 1.75;
+    QUALITY.shakeScale = .7;
   } else if (coarse) {
     QUALITY.particleBudget = 52;
     QUALITY.ambientInterval = 1.1;
+    QUALITY.shakeScale = .85;
   } else {
     QUALITY.particleBudget = 72;
     QUALITY.ambientInterval = .85;
@@ -4036,6 +4038,7 @@ function hitEnemy(enemy, damage, direction, fiery, impactSound = "enemyHit") {
   game.score += 10;
   addScorePopup(enemy.x + enemy.w / 2, enemy.y + 12, "+10", fiery ? "#ffb34f" : "#f5f0d8");
   impactBurst(enemy.x + enemy.w / 2, enemy.y + enemy.h * 0.42, fiery ? 11 : 7, fiery ? "#ef7b32" : "#f3f0dc", fiery ? 190 : 145, direction);
+  impactGash(enemy.x + enemy.w / 2, enemy.y + enemy.h * 0.42, direction, fiery ? "#ffb46a" : enemy.elite ? "#e8907c" : "#f2ecd8");
   if (bossTarget) playSound("bossHit");
   else if (impactSound) playSound(impactSound);
   vibrate(16);
@@ -4628,6 +4631,14 @@ function burst(x, y, count, color, speed) {
   }
 }
 
+function impactGash(x, y, direction, color = "#f2ecd8") {
+  emitParticle({
+    x, y, vx: direction * 30, vy: 0, size: 3.4 + Math.random() * 1.4,
+    life: .13, maxLife: .13, color, gravity: 0, kind: "gash",
+    rotation: direction > 0 ? -.5 + Math.random() * .5 : Math.PI + .5 - Math.random() * .5
+  });
+}
+
 function emitParticle(data) {
   if (particles.length >= MAX_PARTICLES) return null;
   const particle = particlePool.pop() || {};
@@ -4866,8 +4877,8 @@ const vignetteCanvas = (() => {
 function render() {
   ctx.setTransform(renderScaleX, 0, 0, renderScaleY, 0, 0);
   ctx.imageSmoothingEnabled = true;
-  const shakeX = game.shake > 0 ? (Math.random() - 0.5) * game.shake : 0;
-  const shakeY = game.shake > 0 ? (Math.random() - 0.5) * game.shake * 0.45 : 0;
+  const shakeX = game.shake > 0 ? (Math.random() - 0.5) * game.shake * QUALITY.shakeScale : 0;
+  const shakeY = game.shake > 0 ? (Math.random() - 0.5) * game.shake * 0.45 * QUALITY.shakeScale : 0;
   ctx.save();
   ctx.translate(shakeX, shakeY);
   drawSky();
@@ -5947,24 +5958,46 @@ function drawPlayer() {
   ctx.globalAlpha = 1;
 }
 
+const SWIPE_ARCS = Object.freeze({
+  1: { cx: 5, cy: -42, r: 47, from: -.85, to: .58 },
+  2: { cx: 8, cy: -39, r: 44, from: -2.7, to: -.98 },
+  3: { cx: 3, cy: -45, r: 52, from: -.42, to: 1.12 }
+});
+
 function drawWeaponSwipe() {
   if (player.attackTimer <= 0) return;
   const progress = attackProgress();
   const weapon = WEAPONS[player.attackWeapon];
   if (weapon.kind !== "melee") return;
-  const active = progress > weapon.activeStart / weapon.cooldown && progress < weapon.activeEnd / weapon.cooldown;
+  const rusty = player.attackWeapon === "rusty";
+  const arc = SWIPE_ARCS[player.comboStep || 1] || SWIPE_ARCS[1];
+  const radius = rusty ? arc.r - 8 : arc.r;
+  const head = arc.from + (arc.to - arc.from) * clamp(progress * 1.5, 0, 1);
+  const fade = clamp(1.15 - progress * 1.25, 0, 1);
   ctx.save();
-  ctx.globalAlpha = active ? 0.62 : 0.22;
-  ctx.strokeStyle = player.attackWeapon === "rusty" ? "#b27755" : "#e9eee6";
-  ctx.lineWidth = player.attackWeapon === "dagger" ? 3 : 2.5;
   ctx.lineCap = "round";
-  ctx.beginPath();
-  const radius = player.attackWeapon === "dagger" ? 47 : 38;
-  const combo = player.comboStep || 1;
-  if (combo === 1) ctx.arc(5, -42, radius, -.7, .28 + progress * .18);
-  else if (combo === 2) ctx.arc(8, -39, radius - 3, -2.55, -1.15 + progress * .16);
-  else ctx.arc(3, -45, radius + 4, -.25, .95 + progress * .14);
-  ctx.stroke();
+  // Faint cursed under-glow beneath the steel arc.
+  ctx.globalAlpha = fade * .22;
+  ctx.strokeStyle = rusty ? "rgba(150,96,52,.8)" : "rgba(186,66,58,.8)";
+  ctx.lineWidth = 12;
+  ctx.beginPath(); ctx.arc(arc.cx, arc.cy, radius, arc.from, head); ctx.stroke();
+  // Tapered steel trail: thin ghost tail sweeping into a bright wide head.
+  const steps = 8;
+  for (let i = 0; i < steps; i++) {
+    const t0 = i / steps;
+    const t1 = (i + 1) / steps;
+    ctx.globalAlpha = fade * (.05 + t1 * t1 * .55);
+    ctx.strokeStyle = rusty ? "#c08a5e" : i >= steps - 2 ? "#f6f8ef" : "#ccd6cf";
+    ctx.lineWidth = 1.5 + t1 * (rusty ? 5 : 8);
+    ctx.beginPath();
+    ctx.arc(arc.cx, arc.cy, radius, arc.from + (head - arc.from) * t0, arc.from + (head - arc.from) * t1);
+    ctx.stroke();
+  }
+  // Hot leading edge.
+  ctx.globalAlpha = fade * .85;
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(arc.cx, arc.cy, radius, Math.max(arc.from, head - .16), head); ctx.stroke();
   ctx.restore();
 }
 
@@ -6556,6 +6589,14 @@ function drawParticles() {
     } else if (p.kind === "soul") {
       ctx.beginPath(); ctx.arc(p.x, p.y, size, 0, Math.PI * 2); ctx.fill();
       ctx.globalAlpha *= .25; ctx.beginPath(); ctx.arc(p.x, p.y, size * 2.8, 0, Math.PI * 2); ctx.fill();
+    } else if (p.kind === "gash") {
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.translate(p.x, p.y); ctx.rotate(p.rotation);
+      ctx.fillRect(-size * 5.5, -size * .42, size * 11, size * .84);
+      ctx.globalAlpha *= .4;
+      ctx.fillRect(-size * 3, -size * .9, size * 6, size * 1.8);
+      ctx.restore();
     } else {
       ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(Math.atan2(p.vy, p.vx)); ctx.fillRect(-size * 1.8, -size * .4, size * 3.6, size * .8); ctx.restore();
     }
