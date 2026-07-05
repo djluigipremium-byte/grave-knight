@@ -286,6 +286,24 @@ button { font: inherit; }
   text-shadow: 0 3px 0 #263d50, 0 0 20px rgba(135, 191, 207, .2);
 }
 .boss-intro.campaign .boss-dialogue-frame h2 { font-size: clamp(24px, 4.8vw, 50px); letter-spacing: .1em; }
+.boss-intro.velko { background: radial-gradient(circle at 50% 46%, rgba(18, 34, 54, .58), rgba(2, 5, 12, .92)); }
+.boss-intro.velko .boss-dialogue-frame {
+  border-color: rgba(132, 178, 196, .6);
+  box-shadow: 0 22px 60px rgba(0, 0, 0, .72), inset 0 0 48px rgba(75, 129, 165, .13);
+}
+.boss-intro.velko .boss-dialogue-frame h2 { text-shadow: 0 3px 0 #1e3a50, 0 0 26px rgba(125, 195, 215, .3); }
+.boss-intro.todor { background: radial-gradient(circle at 50% 46%, rgba(52, 18, 14, .6), rgba(6, 3, 3, .92)); }
+.boss-intro.todor .boss-dialogue-frame {
+  border-color: rgba(198, 118, 84, .62);
+  outline-color: rgba(122, 52, 40, .8);
+  box-shadow: 0 22px 60px rgba(0, 0, 0, .75), inset 0 0 48px rgba(165, 66, 42, .14);
+}
+.boss-intro.todor .boss-dialogue-frame h2 { text-shadow: 0 3px 0 #4c1c12, 0 0 26px rgba(226, 132, 82, .3); }
+.boss-intro.todor .boss-intro-mist {
+  background:
+    radial-gradient(ellipse at 22% 50%, rgba(196, 92, 56, .2), transparent 36%),
+    radial-gradient(ellipse at 74% 46%, rgba(150, 52, 36, .18), transparent 38%);
+}
 .boss-dialogue-frame p {
   min-height: 1.6em;
   margin: 0;

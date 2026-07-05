@@ -606,6 +606,32 @@ const BOSS_PROFILES = Object.freeze({
     attacks: ["lastWardenRequiem", "citybreakerCharge", "finalCityBuried"], vehicle: false, variant: 8
   }
 });
+// Future recorded boss voice lines: map bossId -> eventType -> a local audio
+// path (e.g. velko: { phase2: "audio/velko-phase2.mp3" }). When a clip is
+// present it plays instead of browser speech synthesis; the subtitle, audio
+// ducking, and support layer behave exactly the same.
+const BOSS_VOICE_BANK = Object.freeze({
+  velko: {},
+  todor: {}
+});
+
+function tryPlayBankedVoice(bossId, eventType, onEnded) {
+  const bank = BOSS_VOICE_BANK[bossId];
+  const src = bank && bank[eventType];
+  if (!src || typeof Audio === "undefined") return false;
+  try {
+    const clip = new Audio(src);
+    clip.volume = .92;
+    clip.onended = onEnded;
+    clip.onerror = onEnded;
+    const request = clip.play();
+    if (request && request.catch) request.catch(() => onEnded && onEnded());
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
 const RIVAL_DIALOGUE = Object.freeze({
   todor: {
     bundle: ["Вземи си за път!", "Парите винаги летят към победителя!", "Дръж рестото!"],
@@ -715,7 +741,7 @@ function addShake(profile) {
 
 function beginBossIntro() {
   BossSpeech.resetEncounter();
-  bossIntroOverlay.classList.remove("campaign");
+  bossIntroOverlay.classList.remove("campaign", "velko", "todor");
   game.bossIntroTriggerCount += 1;
   game.arenaLocked = true;
   relocateAvailableAmuletToArena(ARENA_LEFT);
@@ -777,7 +803,7 @@ function updateBossIntro(dt) {
   if (game.bossIntroTime < game.bossIntroFadeStarted + BOSS_INTRO_FADE_SECONDS) return;
   bossIntroDialogue.textContent = VELKO_INTRO_DISPLAY;
   bossIntroOverlay.classList.remove("visible", "leaving");
-  bossIntroOverlay.classList.remove("campaign");
+  bossIntroOverlay.classList.remove("campaign", "velko", "todor");
   bossIntroOverlay.setAttribute("aria-hidden", "true");
   const boss = enemies.find((enemy) => enemy.type === "boss" && !enemy.dead);
   if (boss) {
@@ -1663,6 +1689,15 @@ const RivalSpeech = (() => {
     currentOnSettled = onSettled;
     const subtitleDuration = eventType === "intro" ? 2.7 : eventType === "introLaugh" ? 1.4 : undefined;
     showBossSubtitle(bossId === "todor" ? "TODOR" : "VELKO", line, subtitleDuration);
+    if (tryPlayBankedVoice(bossId, eventType, () => SoundManager.setBossSpeechDucking(false))) {
+      SoundManager.setBossSpeechDucking(true);
+      currentOnSettled = null;
+      if (onSettled) {
+        try { onSettled("banked", ""); }
+        catch (callbackError) { game.lastTransitionError = `Banked voice callback failed: ${callbackError && callbackError.message || callbackError}`; }
+      }
+      return true;
+    }
     if (!prepared || !supported) {
       lastSpeechError = supported ? "speech not unlocked by player interaction" : "Web Speech API unavailable";
       currentOnSettled = null;
@@ -2951,7 +2986,7 @@ function finishCampaignBossIntroOnce(reason = "intro complete", force = false) {
     bossVehicle.mode = "parked";
     bossVehicle.headlights = .55;
   }
-  bossIntroOverlay.classList.remove("visible", "leaving", "campaign");
+  bossIntroOverlay.classList.remove("visible", "leaving", "campaign", "velko", "todor");
   bossIntroOverlay.setAttribute("aria-hidden", "true");
   boss.state = "active";
   boss.attackCooldown = 1;
@@ -3010,8 +3045,8 @@ function startBossEncounter(profileId) {
   }
   bossIntroName.textContent = profile.introTitle;
   bossIntroDialogue.textContent = "";
-  bossIntroOverlay.classList.remove("leaving");
-  bossIntroOverlay.classList.add("campaign");
+  bossIntroOverlay.classList.remove("leaving", "velko", "todor");
+  bossIntroOverlay.classList.add("campaign", profile.bossId);
   bossIntroOverlay.classList.add("visible");
   bossIntroOverlay.setAttribute("aria-hidden", "false");
   SoundManager.setBossTension(true);
@@ -3624,8 +3659,14 @@ function updateCampaignBoss(enemy, dt, dx, direction) {
     if (profile.id === "todorViaduct" || profile.id === "velkoCathedral" || profile.id === "velkoObservatory" || profile.id === "velkoCrown" || profile.id === "velkoLastCity") game.lightning = .25;
     RivalSpeech.speak(profile.bossId, profile.phaseLine, 4, "phase2");
     if (profile.bossId === "todor") playSound("vehicleRumble");
+    playSound("bossPhase");
     soulBurst(enemy.x + enemy.w / 2, enemy.y + enemy.h * .48, 16, 150);
-    addShake("medium");
+    dustRing(enemy.x + enemy.w / 2, enemy.y + enemy.h, 16);
+    impactBurst(enemy.x + enemy.w / 2, enemy.y + enemy.h * .5, 10,
+      profile.bossId === "todor" ? "#e07338" : "#8fb9c6", 200, enemy.facing);
+    game.hitStop = Math.max(game.hitStop, .18);
+    game.flash = Math.max(game.flash, .1);
+    addShake("heavy");
     return;
   }
 
@@ -4096,6 +4137,11 @@ function defeatCampaignBoss(enemy) {
   game.bossDefeated = true;
   game.bossEncounterState = "defeated";
   game.bossVictoryPending = true;
+  game.flash = Math.max(game.flash, .26);
+  game.hitStop = Math.max(game.hitStop, .12);
+  dustRing(enemy.x + enemy.w / 2, enemy.y + enemy.h, 18);
+  impactBurst(enemy.x + enemy.w / 2, enemy.y + enemy.h * .45, 14,
+    profile && profile.bossId === "todor" ? "#e8933f" : "#a9d3de", 240, -enemy.facing);
   game.vehicleAttackActive = false;
   releaseAttackInput();
   bossFloorWarnings.length = 0;
@@ -4432,7 +4478,7 @@ function resetLevelState(reason = "level state reset") {
   bossIntroName.textContent = "VELKO";
   bossSubtitleSpeaker.textContent = "VELKO";
   bossIntroOverlay.classList.remove("visible", "leaving");
-  bossIntroOverlay.classList.remove("campaign");
+  bossIntroOverlay.classList.remove("campaign", "velko", "todor");
   bossIntroOverlay.setAttribute("aria-hidden", "true");
   weaponToast.classList.remove("visible");
   releaseTransientVoices();
@@ -6657,15 +6703,22 @@ function drawBossBar() {
   const phase2 = boss.phase === 2;
   ctx.fillStyle = "rgba(5,7,11,.78)"; ctx.fillRect(left - 4, 22, width + 8, 24);
   if (phase2) {
-    ctx.strokeStyle = `rgba(196,84,74,${.5 + Math.sin(game.time * 5) * .2})`;
+    ctx.strokeStyle = `rgba(${boss.bossId === "todor" ? "196,84,74" : "122,168,196"},${.5 + Math.sin(game.time * 5) * .2})`;
     ctx.strokeRect(left - 4, 22, width + 8, 24);
   }
   ctx.strokeStyle = "#777b7e"; ctx.strokeRect(left, 26, width, 14);
   ctx.fillStyle = "rgba(222,196,150,.4)";
   ctx.fillRect(left + 2, 28, Math.max(0, width * boss.barGhost - 4), 10);
   const gradient = ctx.createLinearGradient(left, 0, left + width, 0);
-  if (phase2) { gradient.addColorStop(0, "#8e2a26"); gradient.addColorStop(1, "#ef6b3a"); }
-  else { gradient.addColorStop(0, "#76252b"); gradient.addColorStop(1, "#d2523c"); }
+  const crimsonBoss = boss.bossId === "todor";
+  if (phase2) {
+    gradient.addColorStop(0, crimsonBoss ? "#94231c" : "#5c3550");
+    gradient.addColorStop(1, crimsonBoss ? "#f2742f" : "#b45a7e");
+  } else if (crimsonBoss) {
+    gradient.addColorStop(0, "#6e1f1a"); gradient.addColorStop(1, "#cf7a34");
+  } else {
+    gradient.addColorStop(0, "#2f4a63"); gradient.addColorStop(1, "#8fb9c6");
+  }
   ctx.fillStyle = gradient; ctx.fillRect(left + 2, 28, Math.max(0, width * ratio - 4), 10);
   const profile = boss.type === "campaignBoss" ? BOSS_PROFILES[boss.profileId] : null;
   const threshold = profile ? profile.phaseThreshold : .5;
@@ -7072,7 +7125,7 @@ function finishGame(victory) {
   cancelBossSpeech("game over or victory");
   stopPizzaEncounter(false);
   bossFloorWarnings.length = 0;
-  bossIntroOverlay.classList.remove("visible", "leaving", "campaign");
+  bossIntroOverlay.classList.remove("visible", "leaving", "campaign", "velko", "todor");
   bossIntroOverlay.setAttribute("aria-hidden", "true");
   clearAllProjectiles(victory ? "victory screen" : "game over");
   clearSoulCoins();
