@@ -458,13 +458,17 @@ const RANGED_DIFFICULTY_PROFILES = Object.freeze([
   { firstLevel: 13, lastLevel: 14, gunnerMax: 3, boltMax: 4, gunnerCooldown: [1.3, 1.75], gunnerSpeed: 1.9, wraithMax: 3, orbMax: 6, wraithCooldown: [.78, 1.08], wraithSpeed: 1.85, hostileCap: 7, shotGap: .35 }
 ]);
 const COMBAT_DIFFICULTY_PROFILES = Object.freeze([
-  { firstLevel: 0, lastLevel: 3, recoveryScale: 1, summonLimit: 1, summonBudget: 1, summonCooldown: 12, encounterPressure: 1, wind: .55 },
-  { firstLevel: 4, lastLevel: 4, recoveryScale: .82, summonLimit: 2, summonBudget: 3, summonCooldown: 8.5, encounterPressure: 1.35, wind: .72 },
-  { firstLevel: 5, lastLevel: 6, recoveryScale: .76, summonLimit: 3, summonBudget: 4, summonCooldown: 7.2, encounterPressure: 1.5, wind: .82 },
-  { firstLevel: 7, lastLevel: 9, recoveryScale: .69, summonLimit: 3, summonBudget: 5, summonCooldown: 6.3, encounterPressure: 1.75, wind: .95 },
-  { firstLevel: 10, lastLevel: 12, recoveryScale: .63, summonLimit: 3, summonBudget: 6, summonCooldown: 5.5, encounterPressure: 2, wind: 1.08 },
-  { firstLevel: 13, lastLevel: 14, recoveryScale: .58, summonLimit: 4, summonBudget: 7, summonCooldown: 4.9, encounterPressure: 2.2, wind: 1.25 }
+  { firstLevel: 0, lastLevel: 3, recoveryScale: 1, summonLimit: 1, summonBudget: 1, summonCooldown: 12, encounterPressure: 1, wind: .55, enemyHealthScale: 1, enemySpeedScale: 1, eliteChance: 0 },
+  { firstLevel: 4, lastLevel: 4, recoveryScale: .82, summonLimit: 2, summonBudget: 3, summonCooldown: 8.5, encounterPressure: 1.35, wind: .72, enemyHealthScale: 1.14, enemySpeedScale: 1.04, eliteChance: .1 },
+  { firstLevel: 5, lastLevel: 6, recoveryScale: .76, summonLimit: 3, summonBudget: 4, summonCooldown: 7.2, encounterPressure: 1.5, wind: .82, enemyHealthScale: 1.24, enemySpeedScale: 1.07, eliteChance: .14 },
+  { firstLevel: 7, lastLevel: 9, recoveryScale: .69, summonLimit: 3, summonBudget: 5, summonCooldown: 6.3, encounterPressure: 1.75, wind: .95, enemyHealthScale: 1.36, enemySpeedScale: 1.1, eliteChance: .18 },
+  { firstLevel: 10, lastLevel: 12, recoveryScale: .63, summonLimit: 3, summonBudget: 6, summonCooldown: 5.5, encounterPressure: 2, wind: 1.08, enemyHealthScale: 1.5, enemySpeedScale: 1.14, eliteChance: .22 },
+  { firstLevel: 13, lastLevel: 14, recoveryScale: .58, summonLimit: 4, summonBudget: 7, summonCooldown: 4.9, encounterPressure: 2.2, wind: 1.25, enemyHealthScale: 1.65, enemySpeedScale: 1.18, eliteChance: .28 }
 ]);
+const ELITE_TUNING = Object.freeze({
+  healthScale: 1.9, speedScale: 1.1, scoreScale: 2, soulCoinBonus: 3,
+  eligibleTypes: new Set(["bone", "shieldUndead", "boulevardGhoul", "graveGunner", "lanternWraith"])
+});
 const BLACKOUT_SURVIVAL_WAVES = Object.freeze([
   { at: .8, enemies: [["dead", 4310], ["dead", 4660]] },
   { at: 6.6, enemies: [["boulevardGhoul", 4580], ["dead", 4210]] },
@@ -2613,6 +2617,7 @@ function relocateAvailableAmuletToArena(arenaLeft) {
 
 function soulCoinDropCount(enemy) {
   if (enemy.type === "boss" || enemy.type === "campaignBoss") return 18 + Math.floor(seededNoise(enemy.id * 3.71) * 13);
+  if (enemy.elite) return ELITE_TUNING.soulCoinBonus + 4 + Math.floor(seededNoise(enemy.id * 4.13) * 3);
   if (enemy.summonedByBoss) return 3 + Math.floor(seededNoise(enemy.id * 4.13) * 3);
   if (enemy.type === "graveGunner") return 3 + Math.floor(seededNoise(enemy.id * 5.17) * 2);
   if (enemy.type === "lanternWraith") return 2 + Math.floor(seededNoise(enemy.id * 6.19) * 3);
@@ -2755,10 +2760,17 @@ function spawnEnemy(type, x) {
               ? { w: 42, h: 60, health: 1.35, speed: 108, score: 325 }
               : { w: 94, h: 126, health: 12, speed: 43, score: 3000 };
   const floating = type === "lanternWraith";
+  const difficulty = getLevelDifficulty();
+  const eliteAlive = enemies.some((other) => other.elite && !other.dead);
+  const elite = ELITE_TUNING.eligibleTypes.has(type) && !eliteAlive && difficulty.eliteChance > 0
+    && seededNoise(nextEnemyId * 12.9 + game.levelTime * 3.7) < difficulty.eliteChance;
+  const scaledHealth = stats.health * difficulty.enemyHealthScale * (elite ? ELITE_TUNING.healthScale : 1);
+  const scaledSpeed = stats.speed * difficulty.enemySpeedScale * (elite ? ELITE_TUNING.speedScale : 1);
+  const scaledScore = Math.round(stats.score * (elite ? ELITE_TUNING.scoreScale : 1));
   const enemy = {
     id: nextEnemyId++, type, x, y: floating ? GROUND_Y - 155 : GROUND_Y - stats.h, w: stats.w, h: stats.h,
-    vx: 0, health: stats.health, maxHealth: stats.health, speed: stats.speed,
-    score: stats.score, name: type === "boss" ? "VELKO" : type, state: type === "boss" ? "intro" : "emerging",
+    vx: 0, health: scaledHealth, maxHealth: scaledHealth, speed: scaledSpeed, elite,
+    score: scaledScore, name: type === "boss" ? "VELKO" : type, state: type === "boss" ? "intro" : "emerging",
     stateTimer: type === "dead" ? 1.5 : type === "pizzaZombie" ? 1.4 : type === "graveGunner" ? 1.2 : 1.05,
     emergeDuration: type === "dead" ? 1.5 : type === "pizzaZombie" ? 1.4 : type === "graveGunner" ? 1.2 : 1.05,
     hurtTimer: 0, flashTimer: 0, attackTimer: 0,
@@ -2788,6 +2800,11 @@ function spawnEnemy(type, x) {
     beginBossIntro();
   } else {
     playSound("emerge");
+    if (elite) {
+      playSound("eliteSpawn");
+      soulBurst(x + stats.w / 2, GROUND_Y - stats.h * .55, 10, 120);
+      addShake("light");
+    }
   }
   return true;
 }
@@ -4137,6 +4154,11 @@ function activateCheckpoint(checkpointId) {
   game.checkpointScore = game.score;
   addScorePopup(checkpoint.x, GROUND_Y - 110, "+100", "#a9e6ef");
   soulBurst(checkpoint.x, GROUND_Y - 66, 14, 100);
+  if (player.lives > 0 && player.lives < MAX_PLAYER_LIVES) {
+    player.lives += 1;
+    addScorePopup(checkpoint.x, GROUND_Y - 142, "LIFE RESTORED", "#9fe6b8");
+    playSound("heal");
+  }
   playSound("pickup");
   updateHUD();
 }
@@ -4425,6 +4447,10 @@ function completeBossEncounter() {
     return;
   }
   unlockNextLevel();
+  if (player.lives > 0 && player.lives < MAX_PLAYER_LIVES) {
+    player.lives += 1;
+    updateHUD();
+  }
   game.nextLevelReady = true;
   game.mode = "levelComplete";
   setPlayerAnimationState("victoryIdle");
