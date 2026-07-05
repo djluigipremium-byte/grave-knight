@@ -464,6 +464,18 @@ const CAMPAIGN_VISUAL_STYLES = Object.freeze({
   citadel: { ground: ["#292a2f", "#0b0b0f"], edge: "#8c7450", accent: "#d0a766", secondary: "#6f7782" },
   lastCity: { ground: ["#292e35", "#090d13"], edge: "#637f8a", accent: "#9dcbd6", secondary: "#79414b" }
 });
+// Campaign acts: each act carries its own atmosphere so the world visibly
+// decays as the knight descends. Boundaries align with the existing
+// "ACT I COMPLETE" break after level index 4.
+const ACT_ATMOSPHERE = Object.freeze([
+  { firstLevel: 0, lastLevel: 4, title: "ACT I", name: "THE CURSED OUTSKIRTS", vignette: .78, groundFog: .055, fogColor: "176,196,199", corruption: 0 },
+  { firstLevel: 5, lastLevel: 9, title: "ACT II", name: "THE ASHEN CITY", vignette: .84, groundFog: .08, fogColor: "155,143,138", corruption: .05 },
+  { firstLevel: 10, lastLevel: 12, title: "ACT III", name: "THE CRIMSON DEPTHS", vignette: .88, groundFog: .1, fogColor: "150,112,112", corruption: .12 },
+  { firstLevel: 13, lastLevel: 14, title: "ACT IV", name: "THE LAST GRAVE", vignette: .92, groundFog: .125, fogColor: "136,96,106", corruption: .2 }
+]);
+function currentAct(levelIndex = game.currentLevel) {
+  return ACT_ATMOSPHERE.find((act) => levelIndex >= act.firstLevel && levelIndex <= act.lastLevel) || ACT_ATMOSPHERE[0];
+}
 const ATMOSPHERE_PROFILES = Object.freeze([
   "moon-cloud cemetery fog", "marsh mist and ripples", "bone-market banners and dust", "viaduct storm below", "wet boulevard rain and steam",
   "rail ash and signal smoke", "cathedral static and cold candles", "floodway gold reflections", "observatory orbit shadows", "funeral neon flicker",
@@ -4866,7 +4878,10 @@ function render() {
   ctx.restore();
 
   if (game.bossSpawned && !game.bossDefeated) {
-    ctx.fillStyle = `rgba(${game.bossPhase === 2 ? "20,15,36" : "6,9,20"},${game.bossPhase === 2 ? .13 : .07})`;
+    const bossProfile = BOSS_PROFILES[game.activeBossProfile];
+    const crimsonBoss = bossProfile && bossProfile.bossId === "todor";
+    const tint = game.bossPhase === 2 ? (crimsonBoss ? "42,13,11" : "16,18,40") : (crimsonBoss ? "18,8,8" : "6,9,20");
+    ctx.fillStyle = `rgba(${tint},${game.bossPhase === 2 ? .15 : .07})`;
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   }
   if (game.ambientPulse > 0) {
@@ -4877,9 +4892,16 @@ function render() {
     ctx.fillStyle = `rgba(185,205,225,${game.lightning})`;
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   }
-  ctx.globalAlpha = Math.min(.92, .78 + game.currentLevel * .008);
+  const act = currentAct();
+  ctx.globalAlpha = act.vignette;
   ctx.drawImage(vignetteCanvas, 0, 0);
   ctx.globalAlpha = 1;
+  if (act.corruption > 0) {
+    // Late-act blood-magic breathing: a slow crimson pulse at the frame edges.
+    ctx.globalAlpha = act.corruption * (.55 + Math.sin(game.time * .8) * .45) * .55;
+    ctx.drawImage(dangerVignetteCanvas, 0, 0);
+    ctx.globalAlpha = 1;
+  }
   if (player.lives === 1 && game.mode === "running") {
     ctx.globalAlpha = .17 + Math.sin(game.time * 2.7) * .08;
     ctx.drawImage(dangerVignetteCanvas, 0, 0);
@@ -4895,13 +4917,31 @@ function render() {
   }
   if (game.mode === "transition") {
     const alpha = clamp(1 - game.transitionTimer / 1.65, 0, 1);
+    const targetAct = currentAct(game.transitionTarget);
     ctx.fillStyle = `rgba(3,5,11,${clamp(alpha * 1.4, 0, .94)})`;
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    const bars = clamp(alpha * 2.2, 0, 1) * 62;
+    ctx.fillStyle = "#020308";
+    ctx.fillRect(0, 0, VIEW_W, bars);
+    ctx.fillRect(0, VIEW_H - bars, VIEW_W, bars);
     ctx.globalAlpha = clamp(alpha * 1.7, 0, 1);
-    ctx.fillStyle = "#dbe1db";
-    ctx.font = "700 30px Georgia";
     ctx.textAlign = "center";
-    ctx.fillText(LEVEL_DEFINITIONS[game.transitionTarget].name, VIEW_W / 2, VIEW_H / 2);
+    ctx.fillStyle = "#8a7f6a";
+    ctx.font = "700 13px Georgia";
+    ctx.fillText(`${targetAct.title} — ${targetAct.name}`, VIEW_W / 2, VIEW_H / 2 - 46);
+    ctx.strokeStyle = "rgba(168,62,54,.75)";
+    ctx.lineWidth = 1;
+    const lineHalf = 30 + alpha * 90;
+    ctx.beginPath();
+    ctx.moveTo(VIEW_W / 2 - lineHalf, VIEW_H / 2 - 28);
+    ctx.lineTo(VIEW_W / 2 + lineHalf, VIEW_H / 2 - 28);
+    ctx.stroke();
+    ctx.fillStyle = "#dbe1db";
+    ctx.font = "700 34px Georgia";
+    ctx.fillText(LEVEL_DEFINITIONS[game.transitionTarget].name, VIEW_W / 2, VIEW_H / 2 + 12);
+    ctx.fillStyle = "#5f6672";
+    ctx.font = "700 11px Georgia";
+    ctx.fillText(`LEVEL ${CAMPAIGN_ROMAN_LEVELS[game.transitionTarget]} OF XV`, VIEW_W / 2, VIEW_H / 2 + 42);
     ctx.globalAlpha = 1;
   }
 }
@@ -5725,7 +5765,26 @@ function drawGrave(grave) {
   ctx.restore();
 }
 
+function drawGroundFog() {
+  // Two slow-drifting fog bands hugging the ground line, tinted per act.
+  const act = currentAct();
+  const alpha = act.groundFog * (game.bossSpawned && !game.bossDefeated ? 1.35 : 1);
+  ctx.save();
+  for (let layer = 0; layer < 2; layer++) {
+    const drift = Math.sin(game.time * (.14 + layer * .09) + layer * 2.1) * 26;
+    const top = GROUND_Y - 26 + layer * 22 + Math.sin(game.time * .3 + layer) * 4;
+    const band = ctx.createLinearGradient(0, top, 0, top + 78);
+    band.addColorStop(0, `rgba(${act.fogColor},0)`);
+    band.addColorStop(.45, `rgba(${act.fogColor},${alpha * (layer === 0 ? .8 : 1)})`);
+    band.addColorStop(1, `rgba(${act.fogColor},0)`);
+    ctx.fillStyle = band;
+    ctx.fillRect(-40 + drift, top, VIEW_W + 80, 78);
+  }
+  ctx.restore();
+}
+
 function drawFog() {
+  drawGroundFog();
   if (game.currentLevel > 0) {
     drawCampaignFog();
     return;
