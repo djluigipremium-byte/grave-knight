@@ -661,7 +661,9 @@ function getLevelDifficulty(levelIndex = game.currentLevel) {
 }
 
 const HOSTILE_PROJECTILE_TYPES = new Set(["pizza", "lanternOrb", "moneyBundle", "bossShockwave", "zombieBolt"]);
-const MAJOR_BOSS_ATTACK_STATES = new Set(["slamWindup", "chargeWindup", "chargeActive", "driveWarning", "driveActive", "headlightSweep", "markedAttack"]);
+const MAJOR_BOSS_ATTACK_STATES = new Set(["slamWindup", "chargeWindup", "chargeActive", "driveWarning", "driveActive", "headlightSweep", "markedAttack", "teleportOut", "teleportIn"]);
+// While in these states an enemy can neither be hit nor deal damage.
+const UNTARGETABLE_ENEMY_STATES = new Set(["emerging", "intro", "teleportOut", "teleportIn"]);
 
 function hostileProjectileCount() {
   let count = 0;
@@ -901,6 +903,8 @@ const SoundManager = (() => {
     heal: { duration: .52, volume: .17, notes: [340, 455, 605, 810], tone: .74 },
     eliteSpawn: { duration: .55, volume: .21, f1: 52, f2: 145, tone: .62, noise: .38 },
     bossPhase: { duration: .85, volume: .27, f1: 46, f2: 215, tone: .7, noise: .3 },
+    velkoWarp: { duration: .5, volume: .22, f1: 740, f2: 95, tone: .55, noise: .34 },
+    todorWarp: { duration: .42, volume: .24, f1: 60, f2: 190, tone: .6, noise: .42 },
     lastLife: { duration: .7, volume: .2, notes: [225, 152, 96], tone: .72 },
     uiSelect: { duration: .12, volume: .09, f1: 480, f2: 700, tone: .62, noise: .05 },
     boss: { duration: .72, volume: .28, f1: 82, f2: 38, tone: .72, noise: .24 },
@@ -2135,7 +2139,7 @@ function updateWeaponHits() {
   if (player.facing < 0) attackBox.w = weapon.range;
 
   for (const enemy of enemies) {
-    if (enemy.dead || enemy.hiddenInVehicle || enemy.state === "emerging" || enemy.state === "intro" || player.attackHit.has(enemy.id)) continue;
+    if (enemy.dead || enemy.hiddenInVehicle || UNTARGETABLE_ENEMY_STATES.has(enemy.state) || player.attackHit.has(enemy.id)) continue;
     const target = enemyHitbox(enemy);
     const directHit = overlap(attackBox, target);
     if (directHit) {
@@ -2294,7 +2298,7 @@ function updateProjectiles(dt) {
       }
       let struck = null;
       for (const enemy of enemies) {
-        if (enemy.dead || enemy.hiddenInVehicle || enemy.state === "emerging" || enemy.state === "intro") continue;
+        if (enemy.dead || enemy.hiddenInVehicle || UNTARGETABLE_ENEMY_STATES.has(enemy.state)) continue;
         if (overlap(projectileHitbox(projectile), enemyHitbox(enemy))) {
           struck = enemy;
           break;
@@ -2419,7 +2423,7 @@ function updateProjectiles(dt) {
           gravity: -10, kind: "ember"
         });
       }
-      const hitEnemyTarget = enemies.find((enemy) => !enemy.dead && !enemy.hiddenInVehicle && enemy.state !== "emerging" && enemy.state !== "intro" && overlap(projectileHitbox(projectile), enemyHitbox(enemy)));
+      const hitEnemyTarget = enemies.find((enemy) => !enemy.dead && !enemy.hiddenInVehicle && !UNTARGETABLE_ENEMY_STATES.has(enemy.state) && overlap(projectileHitbox(projectile), enemyHitbox(enemy)));
       const hitBossProjectile = projectiles.some((target) => target !== projectile && BOSS_DESTRUCTIBLE_PROJECTILES.has(target.type) && overlap(projectileHitbox(projectile), projectileHitbox(target)));
       const hitGrave = getSolidObstacles().some((grave) => overlap(projectileHitbox(projectile), graveHitbox(grave)));
       const hitCrate = levelCrates.find((crate) => !crate.broken && overlap(projectileHitbox(projectile), crateHitbox(crate)));
@@ -2437,7 +2441,7 @@ function explodeTorch(projectile) {
   projectile.vy = 0;
   const radius = 82;
   for (const enemy of enemies) {
-    if (enemy.dead || enemy.hiddenInVehicle || enemy.state === "emerging" || enemy.state === "intro") continue;
+    if (enemy.dead || enemy.hiddenInVehicle || UNTARGETABLE_ENEMY_STATES.has(enemy.state)) continue;
     const distance = distanceToRect(projectile.x, projectile.y, enemyHitbox(enemy));
     if (distance <= radius) {
       const damage = distance < 28 ? WEAPONS.torch.damage : WEAPONS.torch.damage * 0.52;
@@ -3692,8 +3696,14 @@ function updateCampaignBoss(enemy, dt, dx, direction) {
     enemy.vx = approach(enemy.vx, 0, 520 * dt);
     if (enemy.recoveryTimer <= 0) {
       enemy.state = "active";
-      enemy.attackCooldown = enemy.phase === 2 ? .72 : .95;
+      enemy.attackCooldown = bossNextAttackCooldown(enemy);
     }
+    return;
+  }
+
+  enemy.teleportCooldown = Math.max(0, (enemy.teleportCooldown || 0) - dt);
+  if (enemy.state === "teleportOut" || enemy.state === "teleportIn") {
+    updateBossTeleport(enemy, dt);
     return;
   }
 
@@ -3772,8 +3782,11 @@ function updateTodorBoss(enemy, profile, dt, dx, direction) {
   }
 
   if (enemy.attackCooldown <= 0) {
-    const attack = profile.attacks[enemy.attackPattern++ % profile.attacks.length];
-    beginCampaignAttack(enemy, profile, attack);
+    if (shouldBossTeleport(enemy, profile, dx)) {
+      beginBossTeleport(enemy, profile);
+      return;
+    }
+    beginCampaignAttack(enemy, profile, chooseBossAttack(enemy, profile, dx));
     return;
   }
   const desired = Math.abs(dx) > 235 ? direction * enemy.speed : Math.abs(dx) < 145 ? -direction * enemy.speed * .7 : 0;
@@ -3840,8 +3853,11 @@ function updateEvolvedVelko(enemy, profile, dt, dx, direction) {
   }
 
   if (enemy.attackCooldown <= 0) {
-    const attack = profile.attacks[enemy.attackPattern++ % profile.attacks.length];
-    beginCampaignAttack(enemy, profile, attack);
+    if (shouldBossTeleport(enemy, profile, dx)) {
+      beginBossTeleport(enemy, profile);
+      return;
+    }
+    beginCampaignAttack(enemy, profile, chooseBossAttack(enemy, profile, dx));
     return;
   }
   enemy.vx = approach(enemy.vx, direction * enemy.speed * (enemy.phase === 2 ? 1.1 : 1), 135 * dt);
@@ -3857,6 +3873,159 @@ const VELKO_SLAM_ATTACKS = new Set(["auctionSlam", "blackoutGravebreaker", "cath
 const VELKO_ZONE_ATTACKS = new Set(["boneDebt", "cityOfBuried", "constellationBuried", "ashenBuried", "courtBuried", "finalCityBuried"]);
 const VELKO_SUMMON_ATTACKS = new Set(["marketSummon", "choirBuried"]);
 const VELKO_CHARGE_ATTACKS = new Set(["funeralChargeFinale", "staticCharge", "gravewindCharge", "furnaceCharge", "sovereignCharge", "citybreakerCharge"]);
+
+// ---------------------------------------------------------------------------
+// Boss attack director: distance-aware weighted attack selection with
+// anti-repeat memory, phase aggression, and readable teleports.
+// ---------------------------------------------------------------------------
+const BOSS_AGGRESSION = Object.freeze({
+  phase1Cooldown: .9,
+  phase2Cooldown: .58,
+  lowHealthCooldown: .42,
+  lowHealthThreshold: .24,
+  finalBossCooldownScale: .85
+});
+const BOSS_ATTACK_DIRECTOR = Object.freeze({
+  historyLength: 4,
+  repeatPenalty: .12,   // weight multiplier once an attack already sits in history
+  closeRange: 175,
+  farRange: 320
+});
+const BOSS_TELEPORT = Object.freeze({
+  // Shared safety rules — a boss never materializes on the player and is
+  // untargetable but also harmless while warping.
+  safeDistanceMin: 150,
+  safeDistanceMax: 285,
+  phase1Cooldown: 11,
+  phase2Cooldown: 6,
+  lowHealthCooldown: 4,
+  finalBossCooldownScale: .75,
+  styles: {
+    // VELKO: slow spectral dissolve, long-range repositioning, cold arrival.
+    velko: { outSeconds: .5, inSeconds: .66, arrivalCooldown: .5, preferFlank: false, color: "138,196,214" },
+    // TODOR: brutal short shadow-step that lands closer and swings sooner.
+    todor: { outSeconds: .34, inSeconds: .52, arrivalCooldown: .35, preferFlank: true, color: "224,118,62" }
+  }
+});
+
+function bossIsLowHealth(enemy) {
+  return enemy.health <= enemy.maxHealth * BOSS_AGGRESSION.lowHealthThreshold;
+}
+
+function bossNextAttackCooldown(enemy) {
+  let cooldown = bossIsLowHealth(enemy) ? BOSS_AGGRESSION.lowHealthCooldown
+    : enemy.phase === 2 ? BOSS_AGGRESSION.phase2Cooldown : BOSS_AGGRESSION.phase1Cooldown;
+  if (enemy.profileId === "velkoLastCity") cooldown *= BOSS_AGGRESSION.finalBossCooldownScale;
+  return cooldown;
+}
+
+function bossAttackRangeBias(attack, dx) {
+  const distance = Math.abs(dx);
+  const close = distance < BOSS_ATTACK_DIRECTOR.closeRange;
+  const far = distance > BOSS_ATTACK_DIRECTOR.farRange;
+  if (VELKO_SLAM_ATTACKS.has(attack)) return close ? 1.9 : far ? .5 : 1;
+  const prefersFar = TODOR_BUNDLE_ATTACKS.has(attack) || TODOR_DRIVE_ATTACKS.has(attack)
+    || VELKO_ZONE_ATTACKS.has(attack) || VELKO_CHARGE_ATTACKS.has(attack) || VELKO_SUMMON_ATTACKS.has(attack);
+  if (prefersFar) return far ? 1.7 : close ? .6 : 1;
+  return 1.15;
+}
+
+function chooseBossAttack(enemy, profile, dx) {
+  if (!enemy.attackHistory) enemy.attackHistory = [];
+  const lastAttack = enemy.attackHistory[enemy.attackHistory.length - 1];
+  let chosen = null;
+  let bestScore = 0;
+  for (const attack of profile.attacks) {
+    if (attack === lastAttack && profile.attacks.length > 1) continue;
+    let weight = bossAttackRangeBias(attack, dx);
+    const repeats = enemy.attackHistory.filter((past) => past === attack).length;
+    if (repeats >= 2) weight *= BOSS_ATTACK_DIRECTOR.repeatPenalty;
+    const score = weight * (.35 + Math.random() * .65);
+    if (score > bestScore) { bestScore = score; chosen = attack; }
+  }
+  if (!chosen) chosen = profile.attacks[0];
+  enemy.attackHistory.push(chosen);
+  if (enemy.attackHistory.length > BOSS_ATTACK_DIRECTOR.historyLength) enemy.attackHistory.shift();
+  return chosen;
+}
+
+function bossTeleportStyle(enemy) {
+  return BOSS_TELEPORT.styles[enemy.bossId] || BOSS_TELEPORT.styles.velko;
+}
+
+function shouldBossTeleport(enemy, profile, dx) {
+  if ((enemy.teleportCooldown || 0) > 0) return false;
+  if (bossIsLowHealth(enemy)) return Math.random() < .8;
+  if (enemy.phase === 2) return Math.random() < .6;
+  // Phase 1: only reposition when the player is clearly disengaged.
+  return Math.abs(dx) > 400 && Math.random() < .45;
+}
+
+function chooseTeleportDestination(enemy, profile) {
+  const style = bossTeleportStyle(enemy);
+  const playerCenter = player.x + player.w / 2;
+  const minX = profile.arenaLeft + 65;
+  const maxX = profile.arenaRight - enemy.w - 65;
+  const spread = BOSS_TELEPORT.safeDistanceMax - BOSS_TELEPORT.safeDistanceMin;
+  const reach = BOSS_TELEPORT.safeDistanceMin + Math.random() * spread * (style.preferFlank ? .55 : 1);
+  const candidates = [playerCenter - reach - enemy.w / 2, playerCenter + reach - enemy.w / 2];
+  // Prefer the side opposite the boss's current position (a true flank).
+  candidates.sort((first, second) =>
+    Math.abs(second - enemy.x) - Math.abs(first - enemy.x));
+  for (const candidate of candidates) {
+    const x = clamp(candidate, minX, maxX);
+    if (Math.abs(x + enemy.w / 2 - playerCenter) >= BOSS_TELEPORT.safeDistanceMin) return x;
+  }
+  // Both flanks clamp too close to the player: fall back to the far arena edge.
+  const leftGap = playerCenter - minX;
+  const rightGap = maxX + enemy.w / 2 - playerCenter;
+  return leftGap > rightGap ? minX : maxX;
+}
+
+function bossTeleportCooldown(enemy) {
+  let cooldown = bossIsLowHealth(enemy) ? BOSS_TELEPORT.lowHealthCooldown
+    : enemy.phase === 2 ? BOSS_TELEPORT.phase2Cooldown : BOSS_TELEPORT.phase1Cooldown;
+  if (enemy.profileId === "velkoLastCity") cooldown *= BOSS_TELEPORT.finalBossCooldownScale;
+  return cooldown;
+}
+
+function beginBossTeleport(enemy, profile) {
+  const style = bossTeleportStyle(enemy);
+  enemy.state = "teleportOut";
+  enemy.attackTimer = style.outSeconds;
+  enemy.vx = 0;
+  enemy.teleportTargetX = chooseTeleportDestination(enemy, profile);
+  enemy.teleportCooldown = bossTeleportCooldown(enemy);
+  playSound(enemy.bossId === "todor" ? "todorWarp" : "velkoWarp");
+  soulBurst(enemy.x + enemy.w / 2, enemy.y + enemy.h * .5, 9, 120);
+}
+
+function updateBossTeleport(enemy, dt) {
+  const style = bossTeleportStyle(enemy);
+  enemy.attackTimer -= dt;
+  enemy.vx = 0;
+  if (Math.random() < dt * 16) {
+    emitParticle({ x: enemy.x + enemy.w * (.2 + Math.random() * .6), y: enemy.y + enemy.h * (.15 + Math.random() * .7),
+      vx: (Math.random() - .5) * 40, vy: -18 - Math.random() * 26, size: 1.6 + Math.random() * 1.6,
+      life: .4, maxLife: .4, color: enemy.bossId === "todor" ? "#d0703c" : "#8fc4d6", gravity: -14, kind: "ember", source: "teleport" });
+  }
+  if (enemy.attackTimer > 0) return;
+  if (enemy.state === "teleportOut") {
+    enemy.x = enemy.teleportTargetX;
+    enemy.facing = Math.sign(player.x + player.w / 2 - (enemy.x + enemy.w / 2)) || enemy.facing;
+    enemy.state = "teleportIn";
+    enemy.attackTimer = style.inSeconds;
+    return;
+  }
+  // Arrival: burst, shake, and a short readable pause before the next swing.
+  enemy.state = "active";
+  enemy.attackCooldown = style.arrivalCooldown;
+  addShake(enemy.bossId === "todor" ? "medium" : "light");
+  dustRing(enemy.x + enemy.w / 2, enemy.y + enemy.h, 12);
+  impactBurst(enemy.x + enemy.w / 2, enemy.y + enemy.h * .5, 9,
+    enemy.bossId === "todor" ? "#e8933f" : "#a9d3de", 170, enemy.facing);
+  playSound("emerge");
+}
 
 function beginCampaignAttack(enemy, profile, attack) {
   enemy.actionDone = false;
@@ -6296,6 +6465,19 @@ function drawCampaignBoss(enemy) {
   if (!profile || enemy.hiddenInVehicle) return;
   if (game.mode === "campaignBossIntro" && profile.bossId === "todor" && bossVehicle && bossVehicle.mode === "intro") return;
   if (game.mode === "campaignBossIntro" && profile.bossId === "velko") ctx.translate(0, (1 - enemy.introAlpha) * 82);
+  if (enemy.state === "teleportOut" || enemy.state === "teleportIn") {
+    const style = bossTeleportStyle(enemy);
+    const leaving = enemy.state === "teleportOut";
+    const progress = clamp(1 - enemy.attackTimer / (leaving ? style.outSeconds : style.inSeconds), 0, 1);
+    // Ground rune telegraphing the boss's position, brightest just before arrival.
+    const runePulse = .4 + Math.sin(game.time * 16) * .2 + (leaving ? 0 : progress * .3);
+    ctx.strokeStyle = `rgba(${style.color},${runePulse})`;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.ellipse(0, 1, enemy.w * .8, 9, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(0, 1, enemy.w * (.45 + progress * .3), 5, 0, 0, Math.PI * 2); ctx.stroke();
+    // Spectral silhouette: fades away on exit, condenses before arrival.
+    ctx.globalAlpha *= leaving ? Math.max(0, 1 - progress * 1.3) : .18 + progress * .4;
+  }
   if (!enemy.dead && game.bossEncounterState === "active") {
     const auraPulse = .82 + Math.sin(game.time * (enemy.phase === 2 ? 5.6 : 2.3)) * .18;
     ctx.globalAlpha = (enemy.phase === 2 ? .5 : .28) * auraPulse;
