@@ -592,13 +592,21 @@ const BOSS_PROFILES = Object.freeze({
 });
 const RIVAL_DIALOGUE = Object.freeze({
   todor: {
-    bundle: ["Вземи си за път!", "Парите винаги летят към победителя!"],
+    bundle: ["Вземи си за път!", "Парите винаги летят към победителя!", "Дръж рестото!"],
     vehicle: ["Отдръпни се!", "Пътят е мой!"],
     moneyRain: ["Вали богатство!", "Няма къде да избягаш!"],
-    playerHit: ["Така се плаща!", "Сметката дойде!"],
+    playerHit: ["Така се плаща!", "Сметката дойде!", "Още ли имаш какво да губиш?"],
+    lowHealth: ["Още не сме приключили!", "Всичко има цена... и ти ще я платиш!"],
     playerDeath: ["Оставаш под земята!", "Тук приключваш!"]
   },
-  velko: { playerDeath: ["Остани при мъртвите!", "Тук свършва твоят път!"] }
+  velko: {
+    slam: ["Земята помни стъпките ми!", "Падни пред камъка!"],
+    charge: ["Няма да избягаш!", "Пътят ти свършва тук!"],
+    summon: ["Ставайте, прокълнати!", "Излезте от пръстта!"],
+    playerHit: ["Така се брани гробището!", "Слаб си, рицарю!"],
+    lowHealth: ["Гробището не пада с мен!", "Още не съм приключил с теб!"],
+    playerDeath: ["Остани при мъртвите!", "Тук свършва твоят път!"]
+  }
 });
 
 function currentLevelDefinition() { return LEVEL_DEFINITIONS[game.currentLevel]; }
@@ -848,6 +856,8 @@ const SoundManager = (() => {
     hurt: { duration: .29, volume: .25, f1: 230, f2: 64, tone: .72, noise: .15 },
     armorBreak: { duration: .32, volume: .24, f1: 430, f2: 60, tone: .55, noise: .52 },
     pickup: { duration: .46, volume: .19, notes: [420, 570, 760], tone: .75 },
+    heal: { duration: .52, volume: .17, notes: [340, 455, 605, 810], tone: .74 },
+    eliteSpawn: { duration: .55, volume: .21, f1: 52, f2: 145, tone: .62, noise: .38 },
     boss: { duration: .72, volume: .28, f1: 82, f2: 38, tone: .72, noise: .24 },
     bossHit: { duration: .22, volume: .29, f1: 145, f2: 40, tone: .74, noise: .23 },
     bossDefeated: { duration: .82, volume: .31, f1: 125, f2: 32, tone: .66, noise: .38 },
@@ -3568,6 +3578,10 @@ function updateCampaignBoss(enemy, dt, dx, direction) {
   }
   enemy.turnLean = approach(enemy.turnLean, 0, dt * .5);
 
+  if (!enemy.lowHealthSpoken && enemy.health > 0 && enemy.health <= enemy.maxHealth * .24) {
+    enemy.lowHealthSpoken = true;
+    RivalSpeech.speakEvent(profile.bossId, "lowHealth", 3);
+  }
   if (enemy.phase === 1 && enemy.health <= enemy.maxHealth * profile.phaseThreshold) {
     enemy.phase = 2;
     game.bossPhase = 2;
