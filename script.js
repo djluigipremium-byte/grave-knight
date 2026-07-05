@@ -3995,8 +3995,10 @@ function hitEnemy(enemy, damage, direction, fiery, impactSound = "enemyHit") {
   enemy.stateTimer = bossTarget ? (enemy.type === "campaignBoss" ? 2.7 : 1.35) : 0.55;
   enemy.vx = direction * 100;
   game.score += enemy.score;
-  addScorePopup(enemy.x + enemy.w / 2, enemy.y, `+${enemy.score}`, "#d9b96d");
-  soulBurst(enemy.x + enemy.w / 2, enemy.y + enemy.h / 2, bossTarget ? 28 : 13, bossTarget ? 230 : 155);
+  addScorePopup(enemy.x + enemy.w / 2, enemy.y, `+${enemy.score}`, enemy.elite ? "#e8a48a" : "#d9b96d");
+  soulBurst(enemy.x + enemy.w / 2, enemy.y + enemy.h / 2, bossTarget ? 28 : enemy.elite ? 19 : 13, bossTarget ? 230 : enemy.elite ? 195 : 155);
+  dustRing(enemy.x + enemy.w / 2, enemy.y + enemy.h, enemy.elite ? 13 : 8);
+  if (enemy.elite) addShake("medium");
   spawnSoulCoins(enemy);
   if (enemy.type === "pizzaZombie") pizzaCrumbBurst(enemy.x + enemy.w / 2, enemy.y + enemy.h * .55, 5, direction);
   playSound(bossTarget ? "bossDefeated" : "defeated");
@@ -4556,7 +4558,9 @@ function finishChapter() {
 
 const particles = [];
 const particlePool = [];
-const MAX_PARTICLES = 48;
+// Render quality knobs; tuned once at startup for the device (see detectQuality).
+const QUALITY = { particleBudget: 48, ambientInterval: 1 };
+let MAX_PARTICLES = QUALITY.particleBudget;
 const scorePopups = [];
 
 function addScorePopup(x, y, text, color) {
@@ -4715,8 +4719,10 @@ function updateParticles(dt) {
   }
   game.environmentTimer -= dt;
   if (game.environmentTimer <= 0 && particles.length < MAX_PARTICLES - 8) {
+    // Later levels breathe denser atmosphere: shorten the ambient emission gap.
+    const ambientDensity = QUALITY.ambientInterval * Math.max(.7, 1 - game.currentLevel * .02);
     if (game.currentLevel === 0) {
-      game.environmentTimer = .55 + Math.random() * 1.1;
+      game.environmentTimer = (.55 + Math.random() * 1.1) * ambientDensity;
       const leaf = Math.random() > .24;
       emitParticle({ x: game.cameraX - 20, y: 245 + Math.random() * 170,
         vx: 32 + Math.random() * 28, vy: 7 + Math.random() * 12, size: leaf ? 3.2 : 2,
@@ -4728,7 +4734,7 @@ function updateParticles(dt) {
       const style = currentCampaignVisualStyle();
       const rainyTheme = level === 4 || theme === "neon" || theme === "citadel" || theme === "lastCity";
       const finalRainSlow = (level === 4 && game.activeBossProfile === "velkoFinal" || theme === "lastCity" && game.activeBossProfile === "velkoLastCity") && game.bossPhase === 2;
-      game.environmentTimer = rainyTheme ? (finalRainSlow ? .38 + Math.random() * .28 : .2 + Math.random() * .22) : .38 + Math.random() * .62;
+      game.environmentTimer = (rainyTheme ? (finalRainSlow ? .38 + Math.random() * .28 : .2 + Math.random() * .22) : .38 + Math.random() * .62) * ambientDensity;
       const lateKind = theme === "railYard" || theme === "foundry" ? "ash" : theme === "cathedral" || theme === "observatory" || theme === "crown" ? "soul" : theme === "floodway" || theme === "velvet" ? "fogWisp" : (Math.random() > .7 ? "steam" : "rain");
       const kind = level === 1 ? (Math.random() > .55 ? "soul" : "fogWisp") : level === 2 ? "ash" : level === 3 ? "dust" : level === 4 ? (Math.random() > .7 ? "steam" : "rain") : lateKind;
       const colors = { 1: "#83b9c8", 2: "#ad8565", 3: "#8b8c87", 4: "#758fa1" };
@@ -4782,6 +4788,19 @@ function createLightSprite(inner, middle, size = 160) {
 
 const warmLightSprite = createLightSprite("rgba(255,226,142,.62)", "rgba(246,106,38,.2)");
 const coolLightSprite = createLightSprite("rgba(183,234,230,.42)", "rgba(78,139,156,.14)", 120);
+const crimsonLightSprite = createLightSprite("rgba(226,96,84,.5)", "rgba(148,42,46,.18)", 140);
+const dangerVignetteCanvas = (() => {
+  const layer = document.createElement("canvas");
+  layer.width = VIEW_W; layer.height = VIEW_H;
+  const layerContext = layer.getContext("2d");
+  const vignette = layerContext.createRadialGradient(VIEW_W / 2, VIEW_H * .5, 190, VIEW_W / 2, VIEW_H * .5, 620);
+  vignette.addColorStop(0, "rgba(0,0,0,0)");
+  vignette.addColorStop(.62, "rgba(96,18,20,.05)");
+  vignette.addColorStop(1, "rgba(126,20,22,.5)");
+  layerContext.fillStyle = vignette;
+  layerContext.fillRect(0, 0, VIEW_W, VIEW_H);
+  return layer;
+})();
 const vignetteCanvas = (() => {
   const layer = document.createElement("canvas");
   layer.width = VIEW_W; layer.height = VIEW_H;
@@ -4821,9 +4840,14 @@ function render() {
     ctx.fillStyle = `rgba(185,205,225,${game.lightning})`;
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   }
-  ctx.globalAlpha = .78;
+  ctx.globalAlpha = Math.min(.92, .78 + game.currentLevel * .008);
   ctx.drawImage(vignetteCanvas, 0, 0);
   ctx.globalAlpha = 1;
+  if (player.lives === 1 && game.mode === "running") {
+    ctx.globalAlpha = .17 + Math.sin(game.time * 2.7) * .08;
+    ctx.drawImage(dangerVignetteCanvas, 0, 0);
+    ctx.globalAlpha = 1;
+  }
 
   const showLegacyBossBar = game.currentLevel === 0 && game.bossSpawned && !game.bossDefeated && game.mode === "running";
   const showCampaignBossBar = game.currentLevel > 0 && game.bossEncounterState === "active" && game.mode === "running";
@@ -5996,7 +6020,20 @@ function drawEnemy(enemy) {
   ctx.translate(enemy.x + enemy.w / 2, enemy.y + enemy.h + emergeOffset);
   const directedType = enemy.type === "boss" || enemy.type === "campaignBoss" || enemy.type === "shieldUndead" || enemy.type === "boulevardGhoul" || enemy.type === "lanternWraith" || enemy.type === "graveGunner";
   const direction = directedType ? enemy.facing : Math.sign(player.x - enemy.x) || 1;
+  if (enemy.elite && !enemy.dead && enemy.state !== "emerging") {
+    const elitePulse = .8 + Math.sin(game.time * 3.4 + enemy.id) * .2;
+    ctx.globalAlpha = .42 * elitePulse;
+    ctx.drawImage(crimsonLightSprite, -enemy.w * .95, -enemy.h - 18, enemy.w * 1.9, enemy.h + 26);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = `rgba(226,116,96,${.55 + elitePulse * .35})`;
+    ctx.save();
+    ctx.translate(0, -enemy.h - 13 + Math.sin(game.time * 2.6 + enemy.id) * 2.5);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillRect(-4, -4, 8, 8);
+    ctx.restore();
+  }
   ctx.scale(direction, 1);
+  if (enemy.elite) ctx.scale(1.1, 1.1);
   if (enemy.dead) {
     ctx.globalAlpha = clamp(enemy.stateTimer * 1.8, 0, 1);
     ctx.rotate(direction * (1 - clamp(enemy.stateTimer * 2, 0, 1)) * 1.15);
@@ -6013,6 +6050,16 @@ function drawEnemy(enemy) {
   else if (enemy.type === "campaignBoss") drawCampaignBoss(enemy);
   else drawGraveWarden(enemy);
   ctx.filter = "none";
+  if (enemy.flashTimer > 0 && !enemy.dead) {
+    ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha = Math.min(.85, enemy.flashTimer * 7.5);
+    ctx.fillStyle = "#efe9d4";
+    ctx.beginPath();
+    ctx.ellipse(0, -enemy.h * .5, enemy.w * .62, enemy.h * .58, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = 1;
+  }
   if (enemy.dead) {
     ctx.fillStyle = enemy.type === "bone" ? "#d8d2b9" : "#76917b";
     for (let i = 0; i < 8; i++) {
@@ -6032,6 +6079,12 @@ function drawCampaignBoss(enemy) {
   if (!profile || enemy.hiddenInVehicle) return;
   if (game.mode === "campaignBossIntro" && profile.bossId === "todor" && bossVehicle && bossVehicle.mode === "intro") return;
   if (game.mode === "campaignBossIntro" && profile.bossId === "velko") ctx.translate(0, (1 - enemy.introAlpha) * 82);
+  if (!enemy.dead && game.bossEncounterState === "active") {
+    const auraPulse = .82 + Math.sin(game.time * (enemy.phase === 2 ? 5.6 : 2.3)) * .18;
+    ctx.globalAlpha = (enemy.phase === 2 ? .5 : .28) * auraPulse;
+    ctx.drawImage(enemy.phase === 2 ? crimsonLightSprite : coolLightSprite, -enemy.w * .95, -enemy.h - 24, enemy.w * 1.9, enemy.h + 34);
+    ctx.globalAlpha = 1;
+  }
   if (profile.bossId === "todor") {
     drawTodor(enemy, profile);
     return;
@@ -6432,13 +6485,32 @@ function drawBossBar() {
   const boss = enemies.find((enemy) => (enemy.type === "boss" || enemy.type === "campaignBoss") && !enemy.dead);
   if (!boss) return;
   const width = 360;
-  ctx.fillStyle = "rgba(5,7,11,.78)"; ctx.fillRect(VIEW_W / 2 - width / 2 - 4, 22, width + 8, 24);
-  ctx.strokeStyle = "#777b7e"; ctx.strokeRect(VIEW_W / 2 - width / 2, 26, width, 14);
-  const healthWidth = width * clamp(boss.health / boss.maxHealth, 0, 1);
-  const gradient = ctx.createLinearGradient(VIEW_W / 2 - width / 2, 0, VIEW_W / 2 + width / 2, 0);
-  gradient.addColorStop(0, "#76252b"); gradient.addColorStop(1, "#d2523c");
-  ctx.fillStyle = gradient; ctx.fillRect(VIEW_W / 2 - width / 2 + 2, 28, Math.max(0, healthWidth - 4), 10);
-  ctx.fillStyle = "#e0d9c5"; ctx.font = "bold 11px Georgia"; ctx.textAlign = "center"; ctx.fillText(boss.name || "VELKO", VIEW_W / 2, 18);
+  const left = VIEW_W / 2 - width / 2;
+  const ratio = clamp(boss.health / boss.maxHealth, 0, 1);
+  if (boss.barGhost === undefined || boss.barGhost < ratio) boss.barGhost = ratio;
+  boss.barGhost = Math.max(ratio, boss.barGhost - .0038);
+  const phase2 = boss.phase === 2;
+  ctx.fillStyle = "rgba(5,7,11,.78)"; ctx.fillRect(left - 4, 22, width + 8, 24);
+  if (phase2) {
+    ctx.strokeStyle = `rgba(196,84,74,${.5 + Math.sin(game.time * 5) * .2})`;
+    ctx.strokeRect(left - 4, 22, width + 8, 24);
+  }
+  ctx.strokeStyle = "#777b7e"; ctx.strokeRect(left, 26, width, 14);
+  ctx.fillStyle = "rgba(222,196,150,.4)";
+  ctx.fillRect(left + 2, 28, Math.max(0, width * boss.barGhost - 4), 10);
+  const gradient = ctx.createLinearGradient(left, 0, left + width, 0);
+  if (phase2) { gradient.addColorStop(0, "#8e2a26"); gradient.addColorStop(1, "#ef6b3a"); }
+  else { gradient.addColorStop(0, "#76252b"); gradient.addColorStop(1, "#d2523c"); }
+  ctx.fillStyle = gradient; ctx.fillRect(left + 2, 28, Math.max(0, width * ratio - 4), 10);
+  const profile = boss.type === "campaignBoss" ? BOSS_PROFILES[boss.profileId] : null;
+  const threshold = profile ? profile.phaseThreshold : .5;
+  if (!phase2) {
+    ctx.strokeStyle = "rgba(226,214,186,.45)";
+    ctx.beginPath(); ctx.moveTo(left + width * threshold, 26); ctx.lineTo(left + width * threshold, 40); ctx.stroke();
+  }
+  ctx.fillStyle = phase2 ? "#f0cdb4" : "#e0d9c5";
+  ctx.font = "bold 11px Georgia"; ctx.textAlign = "center";
+  ctx.fillText(boss.name || "VELKO", VIEW_W / 2, 18);
 }
 
 // -----------------------------------------------------------------------------
@@ -6729,6 +6801,7 @@ function updateHUD() {
     livesElement.appendChild(icon);
   }
   livesElement.setAttribute("aria-label", `${player.lives} lives`);
+  livesElement.classList.toggle("critical", player.lives === 1);
   amuletIcon.hidden = game.levelAmuletState !== "active";
   amuletIcon.classList.toggle("autofire-active", game.levelAmuletState === "active" && input.autofireActive);
 }
