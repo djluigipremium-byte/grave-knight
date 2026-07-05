@@ -900,6 +900,9 @@ const SoundManager = (() => {
     pickup: { duration: .46, volume: .19, notes: [420, 570, 760], tone: .75 },
     heal: { duration: .52, volume: .17, notes: [340, 455, 605, 810], tone: .74 },
     eliteSpawn: { duration: .55, volume: .21, f1: 52, f2: 145, tone: .62, noise: .38 },
+    bossPhase: { duration: .85, volume: .27, f1: 46, f2: 215, tone: .7, noise: .3 },
+    lastLife: { duration: .7, volume: .2, notes: [225, 152, 96], tone: .72 },
+    uiSelect: { duration: .12, volume: .09, f1: 480, f2: 700, tone: .62, noise: .05 },
     boss: { duration: .72, volume: .28, f1: 82, f2: 38, tone: .72, noise: .24 },
     bossHit: { duration: .22, volume: .29, f1: 145, f2: 40, tone: .74, noise: .23 },
     bossDefeated: { duration: .82, volume: .31, f1: 125, f2: 32, tone: .66, noise: .38 },
@@ -2065,6 +2068,7 @@ function damagePlayer(sourceX, heavy = false) {
   impactBurst(player.x + player.w / 2, player.y + 32, 5, "#a83d3a", 115, -Math.sign(player.vx));
   playSound("hurt");
   if (armorWasIntact) playSound("armorBreak");
+  if (player.lives === 1) playSound("lastLife");
   vibrate(35);
   updateHUD();
   if (player.lives <= 0) {
@@ -7171,6 +7175,7 @@ const fullscreenSupported = Boolean(document.fullscreenEnabled || document.webki
 fullscreenButton.hidden = !fullscreenSupported;
 fullscreenButton.addEventListener("click", () => {
   unlockAudio();
+  playSound("uiSelect");
   const active = document.fullscreenElement || document.webkitFullscreenElement;
   const root = document.documentElement;
   try {
@@ -7194,7 +7199,10 @@ soundButton.addEventListener("click", () => {
   if (!nextEnabled) cancelBossSpeech();
   soundButton.textContent = nextEnabled ? "Sound: On" : "Sound: Off";
   soundButton.setAttribute("aria-label", nextEnabled ? "Turn sound off" : "Turn sound on");
-  if (nextEnabled) unlockAudioFromUserGesture();
+  if (nextEnabled) {
+    unlockAudioFromUserGesture();
+    playSound("uiSelect");
+  }
 });
 for (const button of document.querySelectorAll("[data-back-title]")) {
   button.addEventListener("click", () => {
