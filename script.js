@@ -479,6 +479,34 @@ const ACT_ATMOSPHERE = Object.freeze([
 function currentAct(levelIndex = game.currentLevel) {
   return ACT_ATMOSPHERE.find((act) => levelIndex >= act.firstLevel && levelIndex <= act.lastLevel) || ACT_ATMOSPHERE[0];
 }
+// Encounter archetypes give each level a distinct combat identity instead of
+// "same enemies, bigger numbers". Modifiers multiply the difficulty-band
+// values inside spawnEnemy / buildActiveSpawnPlan.
+const ENCOUNTER_ARCHETYPES = Object.freeze({
+  intro:        { label: "First Descent" },
+  ranged:       { label: "Lantern Watch", eliteScale: .8 },
+  brawl:        { label: "Close Quarters", healthScale: 1.08 },
+  hazard:       { label: "Broken Path", pressureScale: .85 },
+  survival:     { label: "Blackout Vigil", eliteScale: 1.2 },
+  gunline:      { label: "Gun Line", pressureScale: .9 },
+  rangedStorm:  { label: "Static Choir", pressureScale: 1.05 },
+  mixed:        { label: "Flood Tactics", eliteScale: 1.1 },
+  eliteHunt:    { label: "Elite Hunt", eliteScale: 2.1, eliteMaxAlive: 2, pressureScale: .72, healthScale: 1.05 },
+  swarm:        { label: "Funeral Swarm", speedScale: 1.2, healthScale: .78, pressureScale: 1.45 },
+  heavy:        { label: "Iron Wake", healthScale: 1.32, speedScale: .9, pressureScale: .7, eliteScale: 1.3 },
+  coverTactics: { label: "Velvet Discipline", eliteScale: 1.2 },
+  breather:     { label: "Crown Vigil", pressureScale: .78, eliteScale: .7 },
+  gauntlet:     { label: "The Gauntlet", pressureScale: 1.25, eliteScale: 1.4, healthScale: 1.06 },
+  finale:       { label: "The Last Grave", pressureScale: 1.5, eliteScale: 1.6, healthScale: 1.1, speedScale: 1.06, eliteMaxAlive: 2 }
+});
+const LEVEL_ARCHETYPES = Object.freeze([
+  "intro", "ranged", "brawl", "hazard", "survival",
+  "gunline", "rangedStorm", "mixed", "eliteHunt", "swarm",
+  "heavy", "coverTactics", "breather", "gauntlet", "finale"
+]);
+function currentArchetype(levelIndex = game.currentLevel) {
+  return ENCOUNTER_ARCHETYPES[LEVEL_ARCHETYPES[levelIndex]] || ENCOUNTER_ARCHETYPES.intro;
+}
 const ATMOSPHERE_PROFILES = Object.freeze([
   "moon-cloud cemetery fog", "marsh mist and ripples", "bone-market banners and dust", "viaduct storm below", "wet boulevard rain and steam",
   "rail ash and signal smoke", "cathedral static and cold candles", "floodway gold reflections", "observatory orbit shadows", "funeral neon flicker",
@@ -494,7 +522,8 @@ const RANGED_DIFFICULTY_PROFILES = Object.freeze([
   { firstLevel: 9, lastLevel: 9, gunnerMax: 2, boltMax: 3, gunnerCooldown: [1.8, 2.35], gunnerSpeed: 1.6, wraithMax: 3, orbMax: 4, wraithCooldown: [1.15, 1.5], wraithSpeed: 1.55, hostileCap: 6, shotGap: .4 },
   { firstLevel: 10, lastLevel: 11, gunnerMax: 3, boltMax: 3, gunnerCooldown: [1.5, 2], gunnerSpeed: 1.75, wraithMax: 3, orbMax: 5, wraithCooldown: [.92, 1.25], wraithSpeed: 1.7, hostileCap: 6, shotGap: .37 },
   { firstLevel: 12, lastLevel: 12, gunnerMax: 3, boltMax: 3, gunnerCooldown: [1.5, 2], gunnerSpeed: 1.75, wraithMax: 3, orbMax: 5, wraithCooldown: [.92, 1.25], wraithSpeed: 1.7, hostileCap: 7, shotGap: .37 },
-  { firstLevel: 13, lastLevel: 14, gunnerMax: 3, boltMax: 4, gunnerCooldown: [1.3, 1.75], gunnerSpeed: 1.9, wraithMax: 3, orbMax: 6, wraithCooldown: [.78, 1.08], wraithSpeed: 1.85, hostileCap: 7, shotGap: .35 }
+  { firstLevel: 13, lastLevel: 13, gunnerMax: 3, boltMax: 4, gunnerCooldown: [1.3, 1.75], gunnerSpeed: 1.9, wraithMax: 3, orbMax: 6, wraithCooldown: [.78, 1.08], wraithSpeed: 1.85, hostileCap: 7, shotGap: .35 },
+  { firstLevel: 14, lastLevel: 14, gunnerMax: 3, boltMax: 4, gunnerCooldown: [1.15, 1.55], gunnerSpeed: 2, wraithMax: 3, orbMax: 6, wraithCooldown: [.7, .95], wraithSpeed: 1.95, hostileCap: 8, shotGap: .33 }
 ]);
 const COMBAT_DIFFICULTY_PROFILES = Object.freeze([
   { firstLevel: 0, lastLevel: 3, recoveryScale: 1, summonLimit: 1, summonBudget: 1, summonCooldown: 12, encounterPressure: 1, wind: .55, enemyHealthScale: 1, enemySpeedScale: 1, eliteChance: 0 },
@@ -502,7 +531,8 @@ const COMBAT_DIFFICULTY_PROFILES = Object.freeze([
   { firstLevel: 5, lastLevel: 6, recoveryScale: .76, summonLimit: 3, summonBudget: 4, summonCooldown: 7.2, encounterPressure: 1.5, wind: .82, enemyHealthScale: 1.24, enemySpeedScale: 1.07, eliteChance: .14 },
   { firstLevel: 7, lastLevel: 9, recoveryScale: .69, summonLimit: 3, summonBudget: 5, summonCooldown: 6.3, encounterPressure: 1.75, wind: .95, enemyHealthScale: 1.36, enemySpeedScale: 1.1, eliteChance: .18 },
   { firstLevel: 10, lastLevel: 12, recoveryScale: .63, summonLimit: 3, summonBudget: 6, summonCooldown: 5.5, encounterPressure: 2, wind: 1.08, enemyHealthScale: 1.5, enemySpeedScale: 1.14, eliteChance: .22 },
-  { firstLevel: 13, lastLevel: 14, recoveryScale: .58, summonLimit: 4, summonBudget: 7, summonCooldown: 4.9, encounterPressure: 2.2, wind: 1.25, enemyHealthScale: 1.65, enemySpeedScale: 1.18, eliteChance: .28 }
+  { firstLevel: 13, lastLevel: 13, recoveryScale: .58, summonLimit: 4, summonBudget: 7, summonCooldown: 4.9, encounterPressure: 2.2, wind: 1.25, enemyHealthScale: 1.65, enemySpeedScale: 1.18, eliteChance: .28 },
+  { firstLevel: 14, lastLevel: 14, recoveryScale: .55, summonLimit: 4, summonBudget: 8, summonCooldown: 4.5, encounterPressure: 2.45, wind: 1.32, enemyHealthScale: 1.72, enemySpeedScale: 1.2, eliteChance: .32 }
 ]);
 const ELITE_TUNING = Object.freeze({
   healthScale: 1.9, speedScale: 1.1, scoreScale: 2, soulCoinBonus: 3,
@@ -602,7 +632,7 @@ const BOSS_PROFILES = Object.freeze({
   velkoLastCity: {
     id: "velkoLastCity", bossId: "velko", healthLabel: "VELKO", introTitle: "VELKO — LAST CITY WARDEN",
     introLine: "Всички пътища водят при мен.", phaseLine: "Геле, това е последният му път.", defeatLine: "",
-    health: 32, speed: 61, w: 106, h: 136, phaseThreshold: .47, arenaLeft: 6100, arenaRight: 6960, spawnX: 6620,
+    health: 36, speed: 63, w: 106, h: 136, phaseThreshold: .47, arenaLeft: 6100, arenaRight: 6960, spawnX: 6620,
     attacks: ["lastWardenRequiem", "citybreakerCharge", "finalCityBuried"], vehicle: false, variant: 8
   }
 });
@@ -2824,7 +2854,7 @@ function updateSoulCoins(dt) {
 
 function buildActiveSpawnPlan(definition) {
   activeSpawnPlan.length = 0;
-  const pressure = getLevelDifficulty().encounterPressure;
+  const pressure = 1 + (getLevelDifficulty().encounterPressure - 1) * (currentArchetype().pressureScale || 1);
   for (let index = 0; index < definition.spawnPlan.length; index++) {
     const item = definition.spawnPlan[index];
     activeSpawnPlan.push(item);
@@ -2864,18 +2894,21 @@ function spawnEnemy(type, x) {
               : { w: 94, h: 126, health: 12, speed: 43, score: 3000 };
   const floating = type === "lanternWraith";
   const difficulty = getLevelDifficulty();
-  const eliteAlive = enemies.some((other) => other.elite && !other.dead);
-  const eliteEligible = ELITE_TUNING.eligibleTypes.has(type) && !eliteAlive
-    && difficulty.eliteChance > 0 && game.bossEncounterState === "idle";
+  const archetype = currentArchetype();
+  const eliteChance = Math.min(.5, difficulty.eliteChance * (archetype.eliteScale || 1));
+  const eliteCap = archetype.eliteMaxAlive || 1;
+  const elitesAlive = enemies.filter((other) => other.elite && !other.dead).length;
+  const eliteEligible = ELITE_TUNING.eligibleTypes.has(type) && elitesAlive < eliteCap
+    && eliteChance > 0 && game.bossEncounterState === "idle";
   // Every level with elites enabled guarantees at least one memorable elite
   // in its second half, even if the random rolls came up empty.
   const checkpointX = currentLevelDefinition().checkpoint ? currentLevelDefinition().checkpoint.x : WORLD_W * .5;
   const guaranteedElite = eliteEligible && !game.eliteSpawnedThisLevel && x >= checkpointX;
   const elite = eliteEligible && (guaranteedElite
-    || seededNoise(nextEnemyId * 12.9 + game.levelTime * 3.7) < difficulty.eliteChance);
+    || seededNoise(nextEnemyId * 12.9 + game.levelTime * 3.7) < eliteChance);
   if (elite) game.eliteSpawnedThisLevel = true;
-  const scaledHealth = stats.health * difficulty.enemyHealthScale * (elite ? ELITE_TUNING.healthScale : 1);
-  const scaledSpeed = stats.speed * difficulty.enemySpeedScale * (elite ? ELITE_TUNING.speedScale : 1);
+  const scaledHealth = stats.health * difficulty.enemyHealthScale * (archetype.healthScale || 1) * (elite ? ELITE_TUNING.healthScale : 1);
+  const scaledSpeed = stats.speed * difficulty.enemySpeedScale * (archetype.speedScale || 1) * (elite ? ELITE_TUNING.speedScale : 1);
   const scaledScore = Math.round(stats.score * (elite ? ELITE_TUNING.scoreScale : 1));
   const enemy = {
     id: nextEnemyId++, type, x, y: floating ? GROUND_Y - 155 : GROUND_Y - stats.h, w: stats.w, h: stats.h,
@@ -4325,6 +4358,13 @@ function defeatCampaignBoss(enemy) {
   dustRing(enemy.x + enemy.w / 2, enemy.y + enemy.h, 18);
   impactBurst(enemy.x + enemy.w / 2, enemy.y + enemy.h * .45, 14,
     profile && profile.bossId === "todor" ? "#e8933f" : "#a9d3de", 240, -enemy.facing);
+  if (profile && profile.id === "velkoLastCity") {
+    // The campaign's true ending earns the biggest release in the game.
+    game.flash = .45;
+    game.hitStop = .2;
+    soulBurst(enemy.x + enemy.w / 2, enemy.y + enemy.h * .4, 26, 300);
+    game.lightning = .35;
+  }
   game.vehicleAttackActive = false;
   releaseAttackInput();
   bossFloorWarnings.length = 0;
@@ -4371,7 +4411,7 @@ function updateLevel(dt) {
     const definition = currentLevelDefinition();
     const plan = activeSpawnPlan;
     while (game.spawnCursor < plan.length && player.x >= plan[game.spawnCursor].trigger) {
-      const pressureCap = definition.maxEnemies + Math.ceil((getLevelDifficulty().encounterPressure - 1) * 3);
+      const pressureCap = definition.maxEnemies + Math.ceil((getLevelDifficulty().encounterPressure - 1) * (currentArchetype().pressureScale || 1) * 3);
       if (activeEnemyCount() >= pressureCap) break;
       const item = plan[game.spawnCursor++];
       if (Math.abs(item.x - player.x) > 185) spawnEnemy(item.type, item.x);
@@ -6489,8 +6529,9 @@ function drawCampaignBoss(enemy) {
     ctx.globalAlpha *= leaving ? Math.max(0, 1 - progress * 1.3) : .18 + progress * .4;
   }
   if (!enemy.dead && game.bossEncounterState === "active") {
-    const auraPulse = .82 + Math.sin(game.time * (enemy.phase === 2 ? 5.6 : 2.3)) * .18;
-    ctx.globalAlpha = (enemy.phase === 2 ? .5 : .28) * auraPulse;
+    const desperate = bossIsLowHealth(enemy);
+    const auraPulse = .82 + Math.sin(game.time * (desperate ? 8.5 : enemy.phase === 2 ? 5.6 : 2.3)) * .18;
+    ctx.globalAlpha = (desperate ? .62 : enemy.phase === 2 ? .5 : .28) * auraPulse;
     ctx.drawImage(enemy.phase === 2 ? crimsonLightSprite : coolLightSprite, -enemy.w * .95, -enemy.h - 24, enemy.w * 1.9, enemy.h + 34);
     ctx.globalAlpha = 1;
   }
