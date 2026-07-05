@@ -664,6 +664,12 @@ const HOSTILE_PROJECTILE_TYPES = new Set(["pizza", "lanternOrb", "moneyBundle", 
 const MAJOR_BOSS_ATTACK_STATES = new Set(["slamWindup", "chargeWindup", "chargeActive", "driveWarning", "driveActive", "headlightSweep", "markedAttack", "teleportOut", "teleportIn"]);
 // While in these states an enemy can neither be hit nor deal damage.
 const UNTARGETABLE_ENEMY_STATES = new Set(["emerging", "intro", "teleportOut", "teleportIn"]);
+// Low-priority boss taunts are suppressed while the player must actively
+// dodge; warning shouts and story lines (priority > tauntPriorityMax) pass.
+const DIALOGUE_SAFETY = Object.freeze({
+  tauntPriorityMax: 1,
+  blockedStates: new Set(["chargeActive", "driveActive", "teleportIn"])
+});
 
 function hostileProjectileCount() {
   let count = 0;
@@ -1662,6 +1668,10 @@ const RivalSpeech = (() => {
     if (eventType === "playerHit" && game.time < playerHitCooldownUntil) return false;
     if (active && protectedEvents.has(currentEventType)) return false;
     if ((active || velkoSubtitleState.active) && priority <= currentPriority) return false;
+    if (priority <= DIALOGUE_SAFETY.tauntPriorityMax) {
+      const boss = activeCampaignBoss();
+      if (boss && DIALOGUE_SAFETY.blockedStates.has(boss.state)) return false;
+    }
     return true;
   }
 
