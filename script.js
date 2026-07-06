@@ -2965,7 +2965,9 @@ function spawnCampaignBoss(profile) {
     dead: false, anim: 0, dropRoll: 0, hasHitPlayer: false,
     attackPattern: 0, attackDirection: -1, actionDone: false, phase: 1,
     recoveryTimer: 0, facing: -1, turnLean: 0, pendingThrows: 0,
-    summonedByBoss: false, introAlpha: 0
+    summonedByBoss: false, introAlpha: 0,
+    attackHistory: [], lowHealthSpoken: false,
+    teleportCooldown: 6 // opening grace: the player learns the boss before it warps
   };
   const difficulty = getLevelDifficulty();
   enemy.summonBudget = difficulty.summonBudget;

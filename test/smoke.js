@@ -120,7 +120,11 @@ const exportHook = `
   COMBAT_DIFFICULTY_PROFILES, getLevelDifficulty, activateCheckpoint, damagePlayer, hitEnemy,
   update, render, MAX_PLAYER_LIVES, input, ELITE_TUNING, startFromTitle, QUALITY,
   startBossEncounter, BOSS_PROFILES, finishCampaignBossIntroOnce,
-  currentAct, ACT_ATMOSPHERE, particles, completionList, endOverlay, RIVAL_DIALOGUE };`;
+  currentAct, ACT_ATMOSPHERE, particles, completionList, endOverlay, RIVAL_DIALOGUE,
+  chooseBossAttack, beginBossTeleport, chooseTeleportDestination, BOSS_TELEPORT,
+  BOSS_AGGRESSION, bossNextAttackCooldown, RivalSpeech, currentArchetype,
+  ENCOUNTER_ARCHETYPES, RANGED_DIFFICULTY_PROFILES, UNTARGETABLE_ENEMY_STATES,
+  DIALOGUE_SAFETY };`;
 try {
   vm.runInContext(code + exportHook, context, { filename: "script.js" });
 } catch (error) {
@@ -285,6 +289,78 @@ if (boss) {
   check("completion stats populated", g.completionList.children.length === 3);
 }
 check("boss lowHealth lines exist", g.RIVAL_DIALOGUE.todor.lowHealth.length > 0 && g.RIVAL_DIALOGUE.velko.lowHealth.length > 0);
+
+console.log("-- level 14 vs 15 difficulty ordering --");
+const d13 = g.getLevelDifficulty(13);
+const d14b = g.getLevelDifficulty(14);
+check("finale pressure exceeds gauntlet", d14b.encounterPressure > d13.encounterPressure);
+check("finale health scale exceeds gauntlet", d14b.enemyHealthScale > d13.enemyHealthScale);
+check("finale elite chance exceeds gauntlet", d14b.eliteChance > d13.eliteChance);
+const r13 = g.RANGED_DIFFICULTY_PROFILES.find((p) => p.firstLevel === 13 && p.lastLevel === 13);
+const r14 = g.RANGED_DIFFICULTY_PROFILES.find((p) => p.firstLevel === 14);
+check("finale ranged cadence is faster", Boolean(r14 && r13 && r14.wraithCooldown[0] < r13.wraithCooldown[0]));
+check("finale archetype outpressures gauntlet",
+  (g.ENCOUNTER_ARCHETYPES.finale.pressureScale || 1) > (g.ENCOUNTER_ARCHETYPES.gauntlet.pressureScale || 1));
+check("elite hunt allows two elites", g.ENCOUNTER_ARCHETYPES.eliteHunt.eliteMaxAlive === 2);
+
+console.log("-- boss attack anti-repeat --");
+const fakeBoss = { attackHistory: [], profileId: "velkoObservatory", bossId: "velko" };
+const obsProfile = g.BOSS_PROFILES.velkoObservatory;
+let consecutiveRepeat = false;
+let previousAttack = null;
+for (let i = 0; i < 40; i++) {
+  const attack = g.chooseBossAttack(fakeBoss, obsProfile, 100 + (i % 3) * 150);
+  if (attack === previousAttack) consecutiveRepeat = true;
+  previousAttack = attack;
+}
+check("no major attack repeats twice in a row (40 picks)", !consecutiveRepeat);
+
+console.log("-- boss teleport safety --");
+g.loadLevel(10, { score: 0, resetReason: "smoke teleport" });
+g.game.mode = "running";
+const tpDef = g.LEVEL_DEFINITIONS[10];
+g.player.x = tpDef.exitX;
+g.game.spawnCursor = 9999;
+g.startBossEncounter(tpDef.bossProfile);
+g.finishCampaignBossIntroOnce("smoke", true);
+const tpBoss = g.enemies.find((e) => e.type === "campaignBoss");
+check("teleport boss active", Boolean(tpBoss) && g.game.bossEncounterState === "active");
+if (tpBoss) {
+  g.beginBossTeleport(tpBoss, g.BOSS_PROFILES[tpDef.bossProfile]);
+  check("teleport starts in teleportOut", tpBoss.state === "teleportOut");
+  check("teleport cooldown armed", tpBoss.teleportCooldown > 0);
+  check("warping boss is untargetable", g.UNTARGETABLE_ENEMY_STATES.has(tpBoss.state));
+  runFrames(90); // ride out both teleport stages
+  check("boss re-materialized", !g.UNTARGETABLE_ENEMY_STATES.has(tpBoss.state));
+  const gap = Math.abs(tpBoss.x + tpBoss.w / 2 - (g.player.x + g.player.w / 2));
+  check(`arrival respects safe distance (${Math.round(gap)}px)`, gap >= g.BOSS_TELEPORT.safeDistanceMin - 1);
+  let safeAll = true;
+  for (let i = 0; i < 60; i++) {
+    const x = g.chooseTeleportDestination(tpBoss, g.BOSS_PROFILES[tpDef.bossProfile]);
+    if (Math.abs(x + tpBoss.w / 2 - (g.player.x + g.player.w / 2)) < g.BOSS_TELEPORT.safeDistanceMin - 1) safeAll = false;
+  }
+  check("60 sampled destinations all respect safe distance", safeAll);
+
+  console.log("-- dialogue danger gating --");
+  g.RivalSpeech.cancel("test");
+  g.game.time += 100;
+  tpBoss.state = "chargeActive";
+  check("taunt blocked during active charge", g.RivalSpeech.canSpeak("bundle", 1) === false);
+  check("story line passes during active charge", g.RivalSpeech.canSpeak("phase2", 4) === true);
+  tpBoss.state = "active";
+  check("taunt allowed when boss is neutral", g.RivalSpeech.canSpeak("bundle", 1) === true);
+
+  console.log("-- boss aggression scaling --");
+  tpBoss.phase = 1;
+  tpBoss.health = tpBoss.maxHealth;
+  const calm = g.bossNextAttackCooldown(tpBoss);
+  tpBoss.phase = 2;
+  const aggressive = g.bossNextAttackCooldown(tpBoss);
+  tpBoss.health = tpBoss.maxHealth * 0.1;
+  const desperate = g.bossNextAttackCooldown(tpBoss);
+  check("phase 2 attacks faster than phase 1", aggressive < calm);
+  check("low health attacks faster than phase 2", desperate < aggressive);
+}
 
 console.log("-- player death path --");
 g.loadLevel(2, { score: 0, resetReason: "smoke death" });
