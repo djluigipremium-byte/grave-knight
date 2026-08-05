@@ -436,22 +436,6 @@ button { font: inherit; }
   text-transform: uppercase;
 }
 
-.rotate-hint {
-  display: none;
-  margin: 10px auto 0;
-  padding: 7px 14px;
-  width: fit-content;
-  border: 1px solid #3c4354;
-  background: rgba(10, 13, 21, .88);
-  color: #97a1ad;
-  font: 700 10px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace;
-  letter-spacing: .1em;
-  text-transform: uppercase;
-}
-@media (pointer: coarse) and (orientation: portrait) and (max-width: 820px) {
-  .rotate-hint { display: block; }
-}
-
 .panel {
   width: min(570px, 94%);
   padding: clamp(24px, 4vw, 48px);
@@ -540,74 +524,166 @@ button { font: inherit; }
   display: none;
   justify-content: space-between;
   align-items: center;
-  gap: 18px;
-  margin-top: 14px;
-  padding-bottom: env(safe-area-inset-bottom);
+  gap: clamp(12px, 4vw, 28px);
+  margin-top: 12px;
+  padding: 4px max(4px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
   touch-action: none;
+  pointer-events: none;
 }
 
-.move-controls, .action-controls { display: flex; gap: 12px; }
+.move-controls, .action-controls {
+  display: flex;
+  align-items: flex-end;
+  gap: clamp(8px, 2.4vw, 14px);
+  pointer-events: auto;
+}
 
 .touch-button {
-  height: 68px;
-  min-width: 82px;
-  border: 1px solid #4f576a;
-  border-radius: 18px;
-  background: linear-gradient(160deg, #252b3a, #111522);
+  position: relative;
+  width: clamp(72px, 19vw, 94px);
+  height: clamp(68px, 17vw, 86px);
+  min-width: 0;
+  padding: 0 10px;
+  border: 1px solid rgba(111, 126, 151, .82);
+  border-radius: 22px;
+  background: linear-gradient(155deg, rgba(42, 49, 64, .97), rgba(13, 17, 27, .98));
   color: #e5e8e5;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 5px 0 #070912;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .11), inset 0 -12px 18px rgba(0, 0, 0, .2), 0 5px 0 #060810, 0 9px 18px rgba(0,0,0,.3);
   font-family: ui-monospace, monospace;
-  font-size: 15px;
+  font-size: clamp(13px, 3.5vw, 17px);
   font-weight: 800;
   letter-spacing: .05em;
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
-  transition: transform .06s ease, filter .06s ease, border-color .06s ease;
-  backdrop-filter: blur(3px);
+  -webkit-touch-callout: none;
+  user-select: none;
+  cursor: pointer;
+  transition: transform .055s ease, filter .055s ease, border-color .055s ease, box-shadow .055s ease;
 }
-.touch-button.round { min-width: 70px; border-radius: 50%; font-size: 27px; }
-.touch-button.attack { border-color: #87403d; background: linear-gradient(160deg, #7a302f, #341920); }
-.touch-button.attack { min-width: 104px; height: 76px; border-radius: 24px; color: #fff2dd; box-shadow: inset 0 1px 0 rgba(255,255,255,.1), 0 6px 0 #200b10, 0 0 24px rgba(154,52,43,.14); }
+.touch-button::after {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border: 1px solid rgba(196, 207, 213, .07);
+  border-radius: inherit;
+  pointer-events: none;
+}
+.touch-button.round {
+  width: clamp(68px, 18vw, 88px);
+  border-radius: 50%;
+  font-size: clamp(23px, 7vw, 31px);
+  line-height: 1;
+}
+.touch-button.attack { border-color: #91443f; background: linear-gradient(155deg, #813633, #32171e); }
+.touch-button.attack { width: clamp(88px, 23vw, 112px); height: clamp(76px, 19vw, 94px); border-radius: 26px; color: #fff2dd; box-shadow: inset 0 1px 0 rgba(255,255,255,.12), inset 0 -14px 20px rgba(32,5,9,.26), 0 6px 0 #200b10, 0 0 24px rgba(154,52,43,.14); }
 .touch-button.attack::before { content: "⚔"; margin-right: 7px; font-size: 18px; vertical-align: -2px; }
-.touch-button.jump { border-color: #76704f; }
-.touch-button.pressed { transform: translateY(4px) scale(.94); box-shadow: inset 0 2px 9px #05060a, 0 1px 0 #070912; filter: brightness(1.35); }
+.touch-button.jump { border-color: #837b50; background: linear-gradient(155deg, #48462f, #1b1b18); }
+.touch-button.jump::before { content: "↑"; display: block; margin-bottom: -2px; font-size: 21px; line-height: .8; }
+.touch-button.pressed,
+.touch-button[aria-pressed="true"] { transform: translateY(4px) scale(.96); border-color: #b7c5ca; box-shadow: inset 0 3px 12px #05060a, 0 1px 0 #070912; filter: brightness(1.28); }
+
+@media (hover: none), (pointer: coarse) {
+  .touch-controls { display: flex; }
+}
 
 @media (hover: none), (pointer: coarse), (max-width: 760px) {
-  body { display: block; padding-left: 8px; padding-right: 8px; }
-  .touch-controls { display: flex; }
-  .hud { grid-template-columns: 1.45fr repeat(4, 1fr) auto; min-height: 51px; }
-  .brand { padding: 0 8px; font-size: clamp(12px, 3.2vw, 18px); letter-spacing: .08em; }
-  .hud-item { min-height: 51px; }
+  body {
+    display: block;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    padding: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  }
+  .hud { grid-template-columns: repeat(4, minmax(0, 1fr)) auto; min-height: 51px; }
+  .brand { display: none; }
+  .hud-item { min-width: 0; min-height: 51px; }
   .hud-item span { font-size: 7px; margin-bottom: 3px; }
   .hud-item strong { font-size: clamp(9px, 2.5vw, 13px); }
   .weapon strong { max-width: 76px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .weapon small { max-width: 72px; font-size: 5px; line-height: 1; }
   .amulet-icon { right: 3px; top: 3px; transform: scale(.82); }
   .life-icon { width: 12px; height: 15px; border-width: 1px; }
-  .hud-actions { display: grid; grid-template-columns: 1fr 1fr; align-items: stretch; }
-  .hud-button { width: 52px; min-height: 25px; font-size: 7px; border-bottom: 1px solid #292e3a; }
+  .hud-actions { display: flex; align-items: stretch; }
+  .hud-button { width: 40px; min-height: 50px; padding: 0; font-size: 0; border-bottom: 0; }
+  #soundButton::after { content: "♪"; font-size: 17px; }
+  #fullscreenButton::after { content: "⛶"; font-size: 18px; }
+  #pauseButton::after { content: "Ⅱ"; font-size: 14px; letter-spacing: -2px; }
   .hud-button[hidden] { display: none; }
   .campaign-debug { top: 51px; max-width: 52vw; font-size: 7px; }
 }
 
-@media (max-width: 500px) {
-  .touch-button { height: 62px; min-width: 68px; font-size: 12px; transition: transform .06s ease, filter .06s ease; }
-  .touch-button.round { min-width: 62px; }
-  .touch-button.attack { min-width: 86px; height: 70px; }
-  .touch-controls, .move-controls, .action-controls { gap: 8px; }
-  .panel { padding: 25px 16px; }
+@media (pointer: coarse) and (orientation: portrait) {
+  .game-shell { display: flex; flex-direction: column; width: 100%; height: 100%; }
+  .stage { flex: 0 0 auto; }
+  .touch-controls { min-height: 112px; margin-top: auto; padding: 14px 2px 4px; }
+  .overlay { padding: 6px; overflow: auto; overscroll-behavior: contain; touch-action: pan-y; }
+  .panel { width: min(570px, 98%); max-height: calc(100% - 4px); padding: 10px 14px; overflow: auto; overscroll-behavior: contain; }
+  .panel h2, #endTitle, #endOverlay.victory #endTitle { margin: 2px 0 6px; font-size: clamp(23px, 7.5vw, 32px); }
+  .title-overlay .panel h2 { margin-bottom: 2px; font-size: clamp(25px, 8vw, 34px); }
+  .title-overlay .panel h2::after { margin-top: 6px; }
+  .panel p { margin: 5px 0; font-size: 12px; }
+  .panel button { min-width: 170px; min-height: 42px; margin-top: 6px; padding: 7px 16px; font-size: 12px; }
+  .title-controls { margin-top: 7px !important; font-size: 8px !important; line-height: 1.3 !important; }
+  .completion-list { gap: 2px; margin: 6px auto 2px; font-size: 8px; }
 }
 
-@media (max-height: 520px) and (orientation: landscape) {
-  body { padding: 4px max(8px, env(safe-area-inset-right)) 4px max(8px, env(safe-area-inset-left)); }
-  .game-shell { width: min(950px, 100%); }
+@media (max-width: 380px) {
+  .touch-button { width: 68px; height: 66px; font-size: 12px; }
+  .touch-button.round { width: 64px; }
+  .touch-button.attack { width: 82px; height: 72px; }
+  .touch-controls, .move-controls, .action-controls { gap: 6px; }
+  .hud-button { width: 34px; }
+  .hud-item strong { font-size: 9px; }
+  .lives strong { gap: 3px; }
+}
+
+@media (pointer: coarse) and (orientation: landscape), (max-height: 520px) and (orientation: landscape) {
+  body {
+    display: grid;
+    place-items: center;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    padding: max(3px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(3px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  }
+  .game-shell { width: min(100%, calc(177.778vh - 111px)); width: min(100%, calc(177.778dvh - 111px)); filter: none; }
   .hud { min-height: 38px; }
   .hud-item { min-height: 38px; }
-  .touch-controls { position: absolute; inset: auto 10px 7px; z-index: 5; margin: 0; pointer-events: none; }
-  .touch-button { width: 60px; min-width: 60px; height: 60px; opacity: .84; pointer-events: auto; background-color: rgba(14,18,28,.86); }
-  .touch-button.attack { width: 92px; min-width: 92px; }
+  .hud-button { min-height: 37px; width: 36px; }
+  .touch-controls { position: fixed; left: max(10px, env(safe-area-inset-left)); right: max(10px, env(safe-area-inset-right)); bottom: max(9px, env(safe-area-inset-bottom)); z-index: 9; margin: 0; padding: 0; pointer-events: none; }
+  .move-controls, .action-controls { pointer-events: auto; }
+  .touch-button { width: clamp(56px, 14vh, 68px); min-width: 0; height: clamp(56px, 14vh, 68px); padding: 0 6px; opacity: 1; font-size: 11px; background: linear-gradient(155deg, rgba(42, 49, 64, .9), rgba(9, 12, 20, .92)); }
+  .touch-button.round { width: clamp(54px, 13vh, 64px); min-width: 0; height: clamp(56px, 14vh, 68px); font-size: clamp(21px, 6vh, 28px); }
+  .touch-button.jump { width: clamp(62px, 16vh, 76px); min-width: 0; }
+  .touch-button.attack { width: clamp(76px, 19vh, 94px); min-width: 0; height: clamp(62px, 16vh, 76px); }
+  .touch-button.jump::before { font-size: 17px; }
   .velko-subtitle { top: 12%; width: min(420px, 56%); padding: 4px 12px 6px; }
   .velko-subtitle p { font-size: 12px; }
+  .overlay { padding: 6px; overflow: auto; overscroll-behavior: contain; touch-action: pan-y; }
+  .panel { width: min(680px, 98%); max-height: calc(100% - 4px); padding: 9px 16px; overflow: auto; overscroll-behavior: contain; }
+  .panel h2, #endTitle, #endOverlay.victory #endTitle { margin: 1px 0 5px; font-size: clamp(23px, 7vh, 34px); }
+  .title-overlay .panel h2 { margin-bottom: 1px; font-size: clamp(25px, 8vh, 38px); }
+  .title-overlay .panel h2::after { margin-top: 5px; }
+  .panel p { margin: 4px 0; font-size: 11px; }
+  .overlay-actions { flex-flow: row wrap; justify-content: center; gap: 7px; }
+  .panel button { min-width: 132px; min-height: 40px; margin-top: 4px; padding: 6px 12px; font-size: 11px; }
+  .title-controls { margin-top: 6px !important; font-size: 7px !important; line-height: 1.25 !important; }
+  .completion-list { gap: 2px; margin: 5px auto 2px; font-size: 8px; }
+}
+
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 390px) {
+  .game-shell { width: min(100%, calc(177.778vh - 100px)); width: min(100%, calc(177.778dvh - 100px)); }
+  .hud, .hud-item { min-height: 31px; }
+  .hud-button { min-height: 30px; width: 32px; }
+  .hud-item span { display: none; }
+  .weapon small { display: none; }
+  .touch-button { width: 54px; height: 54px; }
+  .touch-button.round { width: 52px; height: 54px; }
+  .touch-button.jump { width: 62px; height: 54px; }
+  .touch-button.attack { width: 78px; height: 62px; }
+  .panel { padding: 6px 12px; }
+  .panel button { min-height: 36px; padding: 4px 10px; }
+  .title-controls { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

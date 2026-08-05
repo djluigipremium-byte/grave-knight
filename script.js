@@ -46,6 +46,7 @@ function resizeCanvas() {
 }
 
 window.addEventListener("resize", resizeCanvas, { passive: true });
+if (window.visualViewport) window.visualViewport.addEventListener("resize", resizeCanvas, { passive: true });
 resizeCanvas();
 
 // -----------------------------------------------------------------------------
@@ -64,6 +65,25 @@ const input = {
   autofireCooldown: 0,
   autofireActive: false
 };
+
+const touchButtons = document.querySelectorAll(".touch-button");
+const touchPointerOwners = new Map();
+const heldKeyboardControls = new Set();
+
+function isKeyboardActionHeld(action) {
+  if (action === "left") return heldKeyboardControls.has("KeyA") || heldKeyboardControls.has("ArrowLeft");
+  if (action === "right") return heldKeyboardControls.has("KeyD") || heldKeyboardControls.has("ArrowRight");
+  if (action === "jump") return heldKeyboardControls.has("KeyW") || heldKeyboardControls.has("ArrowUp") || heldKeyboardControls.has("Space");
+  if (action === "attack") return heldKeyboardControls.has("KeyJ") || heldKeyboardControls.has("KeyX");
+  return false;
+}
+
+function isTouchActionHeld(action) {
+  for (const button of touchPointerOwners.keys()) {
+    if (button.dataset.action === action) return true;
+  }
+  return false;
+}
 
 const controlKeys = new Set([
   "KeyA", "KeyD", "KeyW", "ArrowLeft", "ArrowRight", "ArrowUp",
@@ -85,6 +105,37 @@ function releaseAttackInput() {
   input.autofireActive = false;
 }
 
+function clearTouchButtonState(button) {
+  const action = button.dataset.action;
+  const pointerId = touchPointerOwners.get(button);
+  touchPointerOwners.delete(button);
+  button.classList.remove("pressed");
+  button.setAttribute("aria-pressed", "false");
+  if (pointerId !== undefined) {
+    try {
+      if (button.hasPointerCapture(pointerId)) button.releasePointerCapture(pointerId);
+    } catch (_error) {
+      // The browser may already have released capture during an interruption.
+    }
+  }
+  if (action === "left" || action === "right") input[action] = false;
+  if (action === "jump") input.jumpHeld = false;
+}
+
+function cancelTransientControls(clearQueuedActions = true) {
+  for (const button of touchButtons) clearTouchButtonState(button);
+  heldKeyboardControls.clear();
+  input.left = false;
+  input.right = false;
+  input.jumpHeld = false;
+  if (clearQueuedActions) {
+    input.jumpBuffer = 0;
+    input.attackQueued = false;
+    input.attackPressedThisFrame = false;
+  }
+  releaseAttackInput();
+}
+
 window.addEventListener("keydown", (event) => {
   if (controlKeys.has(event.code)) event.preventDefault();
   unlockAudio();
@@ -101,35 +152,51 @@ window.addEventListener("keydown", (event) => {
     return;
   }
   if (game.mode !== "running") return;
-  if (event.code === "KeyA" || event.code === "ArrowLeft") input.left = true;
-  if (event.code === "KeyD" || event.code === "ArrowRight") input.right = true;
+  if (event.code === "KeyA" || event.code === "ArrowLeft") {
+    heldKeyboardControls.add(event.code);
+    input.left = true;
+  }
+  if (event.code === "KeyD" || event.code === "ArrowRight") {
+    heldKeyboardControls.add(event.code);
+    input.right = true;
+  }
   if (event.code === "KeyW" || event.code === "ArrowUp" || event.code === "Space") {
+    heldKeyboardControls.add(event.code);
     input.jumpHeld = true;
     if (!event.repeat) queueAction("jump");
   }
   if (event.code === "KeyJ" || event.code === "KeyX") {
+    heldKeyboardControls.add(event.code);
     input.attackHeld = true;
     if (!event.repeat) queueAction("attack");
   }
 });
 
 window.addEventListener("keyup", (event) => {
-  if (event.code === "KeyA" || event.code === "ArrowLeft") input.left = false;
-  if (event.code === "KeyD" || event.code === "ArrowRight") input.right = false;
-  if (event.code === "KeyJ" || event.code === "KeyX") releaseAttackInput();
+  heldKeyboardControls.delete(event.code);
+  if (event.code === "KeyA" || event.code === "ArrowLeft") input.left = isKeyboardActionHeld("left") || isTouchActionHeld("left");
+  if (event.code === "KeyD" || event.code === "ArrowRight") input.right = isKeyboardActionHeld("right") || isTouchActionHeld("right");
+  if ((event.code === "KeyJ" || event.code === "KeyX") && !isKeyboardActionHeld("attack") && !isTouchActionHeld("attack")) releaseAttackInput();
   if (event.code === "KeyW" || event.code === "ArrowUp" || event.code === "Space") {
-    input.jumpHeld = false;
-    if (player.vy < -120) player.vy *= 0.48;
+    input.jumpHeld = isKeyboardActionHeld("jump") || isTouchActionHeld("jump");
+    if (!input.jumpHeld && player.vy < -120) player.vy *= 0.48;
   }
 });
 
 window.addEventListener("blur", () => {
-  input.left = false;
-  input.right = false;
-  input.jumpHeld = false;
-  releaseAttackInput();
+  cancelTransientControls(true);
   if (game.mode === "running" || game.mode === "bossIntro" || game.mode === "campaignBossIntro") setPaused(true);
 });
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) cancelTransientControls(true);
+});
+
+window.addEventListener("pagehide", () => cancelTransientControls(true));
+window.addEventListener("orientationchange", () => {
+  cancelTransientControls(true);
+  resizeCanvas();
+}, { passive: true });
 
 // -----------------------------------------------------------------------------
 // Shared helpers and game state
@@ -788,11 +855,7 @@ function beginBossIntro() {
   game.bossIntroCharacters = 0;
   game.bossIntroFadeStarted = 0;
   game.bossSpeechComplete = false;
-  input.left = false;
-  input.right = false;
-  input.jumpHeld = false;
-  releaseAttackInput();
-  input.attackQueued = false;
+  cancelTransientControls(true);
   bossIntroDialogue.textContent = "";
   bossIntroOverlay.classList.remove("leaving");
   bossIntroOverlay.classList.add("visible");
@@ -4333,7 +4396,7 @@ function hitEnemy(enemy, damage, direction, fiery, impactSound = "enemyHit") {
   if (enemy.type === "campaignBoss") {
     defeatCampaignBoss(enemy);
   } else if (enemy.type === "boss") {
-    releaseAttackInput();
+    cancelTransientControls(true);
     speakVelkoEvent("defeated", VELKO_PRIORITY.defeated);
     game.bossDefeated = true;
     game.arenaLocked = false;
@@ -4368,7 +4431,7 @@ function defeatCampaignBoss(enemy) {
     game.lightning = .35;
   }
   game.vehicleAttackActive = false;
-  releaseAttackInput();
+  cancelTransientControls(true);
   bossFloorWarnings.length = 0;
   clearAllProjectiles("campaign boss defeated");
   cancelBossSpeech("campaign boss defeated");
@@ -4692,13 +4755,7 @@ function resetLevelState(reason = "level state reset") {
   game.nextLevelReady = false;
   game.transitionTarget = -1;
   game.transitionTimer = 0;
-  input.left = false;
-  input.right = false;
-  input.jumpHeld = false;
-  input.jumpBuffer = 0;
-  input.attackQueued = false;
-  input.attackPressedThisFrame = false;
-  releaseAttackInput();
+  cancelTransientControls(true);
   bossIntroDialogue.textContent = "";
   bossIntroName.textContent = "VELKO";
   bossSubtitleSpeaker.textContent = "VELKO";
@@ -4775,7 +4832,7 @@ function completeBossEncounter() {
   game.bossVictoryPending = false;
   game.bossEncounterState = "complete";
   game.arenaLocked = false;
-  releaseAttackInput();
+  cancelTransientControls(true);
   cancelBossSpeech("boss encounter complete");
   bossFloorWarnings.length = 0;
   clearAllProjectiles("boss encounter complete");
@@ -4825,9 +4882,7 @@ function advanceToNextLevel() {
   game.transitionTimer = 1.65;
   game.mode = "transition";
   endOverlay.classList.remove("visible");
-  input.left = false;
-  input.right = false;
-  releaseAttackInput();
+  cancelTransientControls(true);
   releaseTransientVoices();
 }
 
@@ -4880,7 +4935,7 @@ function finishChapter() {
   unlockNextLevel();
   cancelBossSpeech("final campaign victory");
   game.mode = "victory";
-  releaseAttackInput();
+  cancelTransientControls(true);
   setPlayerAnimationState("victoryIdle");
   endTitle.textContent = "GRAVE KNIGHT COMPLETE";
   endMessage.textContent = "All fifteen rival gates have fallen";
@@ -7062,38 +7117,45 @@ requestAnimationFrame(frame);
 // Mobile controls
 // -----------------------------------------------------------------------------
 
-const touchButtons = document.querySelectorAll(".touch-button");
-
 for (const button of touchButtons) {
   const action = button.dataset.action;
   const setPressed = (pressed, event) => {
     event.preventDefault();
     button.classList.toggle("pressed", pressed);
+    button.setAttribute("aria-pressed", String(pressed));
     if (action === "jump") {
-      input.jumpHeld = pressed;
-      if (!pressed && player.vy < -120) player.vy *= 0.48;
+      input.jumpHeld = game.mode === "running" && (pressed || isKeyboardActionHeld("jump"));
+      if (!input.jumpHeld && player.vy < -120) player.vy *= 0.48;
     }
     if (action === "attack") {
       if (pressed && game.mode === "running") input.attackHeld = true;
-      else releaseAttackInput();
+      else if (!isKeyboardActionHeld("attack")) releaseAttackInput();
     }
-    if (action === "left" || action === "right") input[action] = pressed && game.mode === "running";
+    if (action === "left" || action === "right") input[action] = game.mode === "running" && (pressed || isKeyboardActionHeld(action));
     if (pressed && game.mode === "running" && (action === "jump" || action === "attack")) queueAction(action);
   };
 
   button.addEventListener("pointerdown", (event) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    event.preventDefault();
+    if (touchPointerOwners.has(button)) return;
     unlockAudio();
-    button.setPointerCapture(event.pointerId);
+    touchPointerOwners.set(button, event.pointerId);
     setPressed(true, event);
+    try {
+      button.setPointerCapture(event.pointerId);
+    } catch (_error) {
+      // The press is still valid; interruption cleanup prevents a stuck input.
+    }
   });
-  button.addEventListener("pointerup", (event) => setPressed(false, event));
-  button.addEventListener("pointercancel", (event) => setPressed(false, event));
-  button.addEventListener("lostpointercapture", () => {
-    button.classList.remove("pressed");
-    if (action === "left" || action === "right") input[action] = false;
-    if (action === "jump") input.jumpHeld = false;
-    if (action === "attack") releaseAttackInput();
-  });
+  const releasePointer = (event) => {
+    if (touchPointerOwners.get(button) !== event.pointerId) return;
+    touchPointerOwners.delete(button);
+    setPressed(false, event);
+  };
+  button.addEventListener("pointerup", releasePointer);
+  button.addEventListener("pointercancel", releasePointer);
+  button.addEventListener("lostpointercapture", releasePointer);
   button.addEventListener("contextmenu", (event) => event.preventDefault());
 }
 
@@ -7346,10 +7408,7 @@ function setPaused(paused) {
     if (pausedDuringIntro) game.bossSpeechComplete = true;
     releaseTransientVoices();
     game.mode = "paused";
-    input.left = false;
-    input.right = false;
-    input.jumpHeld = false;
-    releaseAttackInput();
+    cancelTransientControls(true);
     playSound("pause");
     pauseMusic();
     pauseOverlay.classList.add("visible");
@@ -7370,7 +7429,7 @@ function togglePause() {
 
 function finishGame(victory) {
   clearCampaignBossIntroFallback();
-  releaseAttackInput();
+  cancelTransientControls(true);
   cancelBossSpeech("game over or victory");
   stopPizzaEncounter(false);
   bossFloorWarnings.length = 0;
